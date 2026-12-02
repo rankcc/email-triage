@@ -1,0 +1,276 @@
+import { parse } from 'smol-toml'
+
+export type Json = string | number | boolean | Json[] | JsonTable
+export type JsonTable = { [key: string]: Json }
+
+export type Provider = 'anthropic' | 'openai'
+
+export interface LlmConfig {
+    provider: Provider
+    model: string
+    effort?: string
+    context?: string
+    maxBodyChars: number
+}
+
+export interface ForwardAction {
+    name: string
+    type: 'forward'
+    to: string
+}
+
+export interface WebhookAction {
+    name: string
+    type: 'webhook'
+    url: string
+    headers: Record<string, string>
+    body: JsonTable
+}
+
+export type Action = ForwardAction | WebhookAction
+
+export interface Tag {
+    name: string
+    description: string
+    params: Record<string, string>
+    actions: Action[]
+}
+
+export interface Config {
+    mode: 'tag' | 'route'
+    default: Tag
+    llm: LlmConfig
+    tags: Tag[]
+}
+
+export class ConfigError extends Error {}
+
+// Placeholders filled from the mail itself, next to the params the model extracts
+export const BUILT_INS = ['tag', 'from', 'sender_domain', 'subject', 'to'] as const
+
+// Tag names go into the X-Triage header and the model's enum, so they stay short and plain
+const NAME = /^[a-z][a-z0-9_-]{0,31}$/
+const PARAM = /^[a-z][a-z0-9_]{0,31}$/
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
+export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
+
+const EFFORTS: Record<Provider, readonly string[]> = {
+    anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
+    openai: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+}
+
+const DEFAULT_MAX_BODY_CHARS = 20_000
+
+type Table = Record<string, unknown>
+
+// What each webhook's body asks for, by placeholder, with where it is first used
+type Placeholders = Map<string, string>
+
+export function parseConfig(source: string): Config {
+    let root: Table
+    try {
+        root = parse(source)
+    } catch (error) {
+        throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
+    }
+    onlyKeys(root, ['mode', 'default', 'llm', 'actions', 'tags'], '')
+
+    const mode = root.mode
+    if (mode === undefined) fail('mode is required: "tag" or "route"')
+    if (mode !== 'tag' && mode !== 'route') fail('mode must be "tag" or "route"')
+
+    const llm = readLlm(root.llm)
+    const actions = readActions(root.actions)
+    const tags = readTags(root.tags, actions)
+
+    if (root.default === undefined) fail('default is required')
+    const fallback = tags.find((tag) => tag.name === root.default)
+    if (fallback === undefined) fail(`default: no tag ${JSON.stringify(root.default)}`)
+
+    return { mode, default: fallback, llm, tags }
+}
+
+function readLlm(value: unknown): LlmConfig {
+    if (value === undefined) fail('llm is required')
+    if (!isTable(value)) fail('llm must be a table')
+    onlyKeys(value, ['provider', 'model', 'effort', 'context', 'max_body_chars'], 'llm')
+
+    const provider = value.provider
+    if (provider !== 'anthropic' && provider !== 'openai') fail('llm.provider must be "anthropic" or "openai"')
+    if (typeof value.model !== 'string' || value.model === '') fail('llm.model is required')
+
+    const llm: LlmConfig = { provider, model: value.model, maxBodyChars: DEFAULT_MAX_BODY_CHARS }
+    if (value.effort !== undefined) {
+        if (typeof value.effort !== 'string' || !EFFORTS[provider].includes(value.effort)) {
+            fail(`llm.effort must be one of ${EFFORTS[provider].join(', ')} for ${provider}`)
+        }
+        llm.effort = value.effort
+    }
+    if (value.context !== undefined) {
+        if (typeof value.context !== 'string') fail('llm.context must be a string')
+        llm.context = value.context
+    }
+    if (value.max_body_chars !== undefined) {
+        if (typeof value.max_body_chars !== 'number' || !Number.isInteger(value.max_body_chars) || value.max_body_chars < 1) {
+            fail('llm.max_body_chars must be a positive integer')
+        }
+        llm.maxBodyChars = value.max_body_chars
+    }
+    return llm
+}
+
+function readActions(value: unknown): Map<string, { action: Action; placeholders: Placeholders }> {
+    const actions = new Map<string, { action: Action; placeholders: Placeholders }>()
+    if (value === undefined) return actions
+    if (!isTable(value)) fail('actions must be a table of [actions.<name>] entries')
+
+    for (const [name, entry] of Object.entries(value)) {
+        const where = `actions.${name}`
+        if (!NAME.test(name)) fail(`actions: name ${JSON.stringify(name)} must match ${NAME}`)
+        if (!isTable(entry)) fail(`${where} must be a table`)
+
+        if (entry.type === 'forward') {
+            onlyKeys(entry, ['type', 'to'], where)
+            if (typeof entry.to !== 'string' || !EMAIL.test(entry.to)) fail(`${where}.to must be an email address`)
+            actions.set(name, { action: { name, type: 'forward', to: entry.to }, placeholders: new Map() })
+        } else if (entry.type === 'webhook') {
+            onlyKeys(entry, ['type', 'url', 'headers', 'body'], where)
+            const placeholders: Placeholders = new Map()
+            actions.set(name, { action: readWebhook(name, entry, where, placeholders), placeholders })
+        } else {
+            fail(`${where}.type must be "forward" or "webhook"`)
+        }
+    }
+    return actions
+}
+
+function readWebhook(name: string, entry: Table, where: string, placeholders: Placeholders): WebhookAction {
+    if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
+    noPlaceholders(entry.url, `${where}.url`)
+    // A url made of environment references is checked when the webhook runs
+    if (!entry.url.includes('${') && !isHttps(entry.url)) fail(`${where}.url must be an https URL`)
+
+    const headers: Record<string, string> = {}
+    if (entry.headers !== undefined) {
+        if (!isTable(entry.headers)) fail(`${where}.headers must be a table`)
+        for (const [header, text] of Object.entries(entry.headers)) {
+            if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
+            noPlaceholders(text, `${where}.headers.${header}`)
+            headers[header] = text
+        }
+    }
+
+    if (entry.body === undefined) fail(`${where}.body is required`)
+    if (!isTable(entry.body)) fail(`${where}.body must be a table`)
+    const body = readJson(entry.body, `${where}.body`, placeholders) as JsonTable
+
+    return { name, type: 'webhook', url: entry.url, headers, body }
+}
+
+function readJson(value: unknown, where: string, placeholders: Placeholders): Json {
+    if (typeof value === 'string') {
+        if (value.includes('${')) fail(`${where}: \${...} is only allowed in url and headers`)
+        for (const [, name] of value.matchAll(PLACEHOLDER)) {
+            if (!placeholders.has(name!)) placeholders.set(name!, where)
+        }
+        return value
+    }
+    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value
+    if (Array.isArray(value)) return value.map((item, i) => readJson(item, `${where}[${i}]`, placeholders))
+    if (isTable(value)) {
+        const table: JsonTable = {}
+        for (const [key, item] of Object.entries(value)) table[key] = readJson(item, `${where}.${key}`, placeholders)
+        return table
+    }
+    fail(`${where} must be a string, number, boolean, array or table`)
+}
+
+function readTags(value: unknown, actions: Map<string, { action: Action; placeholders: Placeholders }>): Tag[] {
+    if (value === undefined || (Array.isArray(value) && value.length === 0)) fail('tags is required: at least one [[tags]] entry')
+    if (!Array.isArray(value)) fail('tags must be an array of [[tags]] entries')
+
+    const tags: Tag[] = []
+    value.forEach((entry: unknown, i) => {
+        if (!isTable(entry)) fail(`tags[${i}] must be a table`)
+        if (entry.tag === undefined) fail(`tags[${i}]: tag is required`)
+        if (typeof entry.tag !== 'string' || !NAME.test(entry.tag)) fail(`tags[${i}]: tag must match ${NAME}`)
+        if (tags.some((tag) => tag.name === entry.tag)) fail(`tags[${i}]: tag "${entry.tag}" is used twice`)
+
+        const where = `tags[${i}] (${entry.tag})`
+        onlyKeys(entry, ['tag', 'description', 'params', 'actions'], where)
+        if (typeof entry.description !== 'string' || entry.description.trim() === '') fail(`${where}: description is required`)
+
+        const params = readParams(entry.params, where)
+        tags.push({ name: entry.tag, description: entry.description, params, actions: tagActions(entry.actions, entry.tag, params, actions, where) })
+    })
+    return tags
+}
+
+function readParams(value: unknown, where: string): Record<string, string> {
+    const params: Record<string, string> = {}
+    if (value === undefined) return params
+    if (!isTable(value)) fail(`${where}: params must be a table of name = "description"`)
+    for (const [name, description] of Object.entries(value)) {
+        if (!PARAM.test(name)) fail(`${where}: param ${JSON.stringify(name)} must match ${PARAM}`)
+        if ((BUILT_INS as readonly string[]).includes(name)) fail(`${where}: param "${name}" is built in`)
+        if (typeof description !== 'string' || description.trim() === '') fail(`${where}: param "${name}" needs a description`)
+        params[name] = description
+    }
+    return params
+}
+
+function tagActions(
+    value: unknown,
+    tag: string,
+    params: Record<string, string>,
+    actions: Map<string, { action: Action; placeholders: Placeholders }>,
+    where: string,
+): Action[] {
+    if (!Array.isArray(value) || value.length === 0) fail(`${where}: actions is required`)
+
+    const resolved: Action[] = []
+    for (const name of value) {
+        const found = typeof name === 'string' ? actions.get(name) : undefined
+        if (found === undefined) fail(`${where}: no action ${JSON.stringify(name)}`)
+        if (resolved.includes(found.action)) fail(`${where}: action "${name}" is listed twice`)
+        for (const [placeholder, used] of found.placeholders) {
+            if (!(BUILT_INS as readonly string[]).includes(placeholder) && !(placeholder in params)) {
+                fail(`${used}: {${placeholder}} is not a built-in placeholder or a param of tag "${tag}"`)
+            }
+        }
+        resolved.push(found.action)
+    }
+    if (!resolved.some((action) => action.type === 'forward')) fail(`${where}: needs at least one forward action, or its mail would be lost`)
+    return resolved
+}
+
+function noPlaceholders(text: string, where: string): void {
+    const match = text.replaceAll(ENV_REF, '').match(PLACEHOLDER)
+    if (match !== null) fail(`${where}: placeholders such as ${match[0]} are only allowed in body`)
+}
+
+export function isHttps(url: string): boolean {
+    try {
+        return new URL(url).protocol === 'https:'
+    } catch {
+        return false
+    }
+}
+
+function onlyKeys(table: Table, allowed: readonly string[], where: string): void {
+    for (const key of Object.keys(table)) {
+        if (!allowed.includes(key)) fail(`${where === '' ? '' : `${where}: `}unknown key ${JSON.stringify(key)}`)
+    }
+}
+
+// TOML dates parse to Date objects, which are tables to typeof but not to a config
+function isTable(value: unknown): value is Table {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    const prototype = Object.getPrototypeOf(value)
+    return prototype === Object.prototype || prototype === null
+}
+
+function fail(message: string): never {
+    throw new ConfigError(message)
+}
