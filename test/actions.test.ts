@@ -128,6 +128,11 @@ describe('render', () => {
         expect(render(body, VALUES)).toEqual({ body: { a: 'otp-otp', b: [1, true, '482913'], c: { d: '{not a placeholder} {}' } }, missing: [] })
     })
 
+    it('treats a param named like an inherited property as missing when it has no value', () => {
+        expect(render({ a: '{constructor}' }, { tag: 'otp' })).toEqual({ body: null, missing: ['constructor'] })
+        expect(render({ a: '{constructor}' }, { constructor: 'x' })).toEqual({ body: { a: 'x' }, missing: [] })
+    })
+
     it('names the placeholders it has no value for', () => {
         expect(render({ a: '{code} {x}', b: ['{x}'] }, { tag: 'otp' })).toEqual({ body: null, missing: ['code', 'x'] })
     })

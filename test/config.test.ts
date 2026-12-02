@@ -238,6 +238,19 @@ describe('parseConfig', () => {
             expect(failure(shared)).toBe('actions.sms.body.title: {code} is not a built-in placeholder or a param of tag "ad"')
         })
 
+        it('does not count names every object inherits as params', () => {
+            expect(failure(edit('{code} {sender_domain}', '{code} {constructor}'))).toBe(
+                'actions.sms.body.title: {constructor} is not a built-in placeholder or a param of tag "otp"',
+            )
+        })
+
+        it('keeps every key of a body or header table, even one named __proto__', () => {
+            const source = edit('level = "high"', 'level = "high", "__proto__" = "x"', edit('headers = { Authorization', 'headers = { "__proto__" = "y", Authorization'))
+            const sms = parseConfig(source).tags[0]!.actions[1]!
+            expect(sms.type === 'webhook' && JSON.parse(JSON.stringify(sms.body))).toMatchObject({ __proto__: 'x' })
+            expect(sms.type === 'webhook' && Object.keys(sms.headers)).toEqual(['__proto__', 'Authorization'])
+        })
+
         it('rejects values JSON cannot carry', () => {
             expect(failure(edit('level = "high"', 'level = 2026-12-02'))).toBe('actions.sms.body.level must be a string, number, boolean, array or table')
         })

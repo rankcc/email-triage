@@ -7,7 +7,8 @@ export function render(body: JsonTable, values: Record<string, string>): { body:
     const fill = (value: Json): Json => {
         if (typeof value === 'string') {
             return value.replaceAll(PLACEHOLDER, (placeholder, name: string) => {
-                const filled = values[name]
+                // Own properties only: {constructor} must not find Object's
+                const filled = Object.hasOwn(values, name) ? values[name] : undefined
                 if (filled === undefined) missing.add(name)
                 return filled ?? placeholder
             })

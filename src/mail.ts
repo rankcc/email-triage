@@ -101,7 +101,7 @@ export function htmlToText(html: string): string {
 
 function decodeEntities(text: string): string {
     return text.replaceAll(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{1,8});/gi, (entity, name: string) => {
-        if (!name.startsWith('#')) return ENTITIES[name.toLowerCase()] ?? entity
+        if (!name.startsWith('#')) return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()]! : entity
         const code = name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10)
         return code <= 0x10ffff ? String.fromCodePoint(code) : entity
     })

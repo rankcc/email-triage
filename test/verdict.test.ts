@@ -36,6 +36,14 @@ describe('readVerdict', () => {
         expect(readVerdict(answer({ reason: 'r', tag: 'otp' }), config(), SHOWN).params).toEqual({})
     })
 
+    it('reads only params the answer itself holds', () => {
+        const source = config().tags
+        const tag = { ...source[0]!, params: { constructor: 'a value' } }
+        const verdict = readVerdict(answer({ reason: 'r', tag: 'otp', params: {} }), { ...config(), tags: [tag, ...source.slice(1)] }, SHOWN)
+        expect(verdict.params).toEqual({})
+        expect(verdict.dropped).toEqual([])
+    })
+
     it('ignores params of tags it did not choose', () => {
         const verdict = readVerdict(answer({ reason: 'r', tag: 'ad', params: { code: '482913' } }), config(), SHOWN)
         expect(verdict.params).toEqual({})

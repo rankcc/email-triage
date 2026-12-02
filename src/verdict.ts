@@ -31,7 +31,7 @@ export function readVerdict(text: string, config: Config, shown: string): Verdic
     const kept: Record<string, string> = {}
     const dropped: string[] = []
     for (const param of Object.keys(tag.params)) {
-        const value = values[param]
+        const value = Object.hasOwn(values, param) ? values[param] : undefined
         if (typeof value !== 'string' || value.trim() === '') continue
         if (shown.includes(value.trim())) kept[param] = value.trim()
         else dropped.push(param)

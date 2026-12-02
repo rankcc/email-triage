@@ -151,13 +151,13 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
     // A url made of environment references is checked when the webhook runs
     if (!entry.url.includes('${') && !isHttps(entry.url)) fail(`${where}.url must be an https URL`)
 
-    const headers: Record<string, string> = {}
+    const headers: [string, string][] = []
     if (entry.headers !== undefined) {
         if (!isTable(entry.headers)) fail(`${where}.headers must be a table`)
         for (const [header, text] of Object.entries(entry.headers)) {
             if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
             noPlaceholders(text, `${where}.headers.${header}`)
-            headers[header] = text
+            headers.push([header, text])
         }
     }
 
@@ -165,7 +165,7 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
     if (!isTable(entry.body)) fail(`${where}.body must be a table`)
     const body = readJson(entry.body, `${where}.body`, placeholders) as JsonTable
 
-    return { name, type: 'webhook', url: entry.url, headers, body }
+    return { name, type: 'webhook', url: entry.url, headers: Object.fromEntries(headers), body }
 }
 
 function readJson(value: unknown, where: string, placeholders: Placeholders): Json {
@@ -178,11 +178,8 @@ function readJson(value: unknown, where: string, placeholders: Placeholders): Js
     }
     if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value
     if (Array.isArray(value)) return value.map((item, i) => readJson(item, `${where}[${i}]`, placeholders))
-    if (isTable(value)) {
-        const table: JsonTable = {}
-        for (const [key, item] of Object.entries(value)) table[key] = readJson(item, `${where}.${key}`, placeholders)
-        return table
-    }
+    // fromEntries defines own keys; assigning table[key] would turn "__proto__" into a prototype
+    if (isTable(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readJson(item, `${where}.${key}`, placeholders)]))
     fail(`${where} must be a string, number, boolean, array or table`)
 }
 
@@ -235,7 +232,7 @@ function tagActions(
         if (found === undefined) fail(`${where}: no action ${JSON.stringify(name)}`)
         if (resolved.includes(found.action)) fail(`${where}: action "${name}" is listed twice`)
         for (const [placeholder, used] of found.placeholders) {
-            if (!(BUILT_INS as readonly string[]).includes(placeholder) && !(placeholder in params)) {
+            if (!(BUILT_INS as readonly string[]).includes(placeholder) && !Object.hasOwn(params, placeholder)) {
                 fail(`${used}: {${placeholder}} is not a built-in placeholder or a param of tag "${tag}"`)
             }
         }
