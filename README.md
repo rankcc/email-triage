@@ -1,1 +1,212 @@
 # email-triage
+
+An email Worker for Cloudflare Email Routing that asks an LLM to tag each incoming message, then runs
+that tag's actions: forward the message unchanged, or post a JSON webhook. Tags, actions and the model
+are set in one TOML file. The rules that keep mail safe are in code, so no config can turn them off.
+
+```text
+Email Routing ──→ read the message ──→ the model picks a tag ──→ the tag's actions
+                  (body, sender auth)   and copies its params     forward · webhook
+```
+
+There are no rules of its own: every message goes to the model. Anthropic and OpenAI are supported,
+each through its official SDK with structured JSON output.
+
+## How a message is handled
+
+1. **Read.** [postal-mime](https://github.com/postalsys/postal-mime) parses the message. An HTML-only
+   body is turned into text. SPF, DKIM and DMARC results come from the first `Authentication-Results`
+   field, and only when Cloudflare wrote it (authserv-id `mx.cloudflare.net`).
+2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
+   untrusted data whose instructions must not be followed. The message sits between two lines holding a
+   random nonce, and facts from the receiving server (recipient, envelope sender, authentication) sit
+   outside them. The answer must match a JSON schema: a reason, one of your tags, and that tag's params.
+3. **Check.** The tag must be one of yours. A param is kept only if it appears word for word in the
+   subject or body the model was shown, so a value it invented, or was talked into, is dropped.
+4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
+
+If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
+refusal, an answer naming no tag), the message gets the default tag.
+
+| Header | Value |
+|---|---|
+| `X-Triage` | `<tag>; by=llm\|fallback; mode=tag\|route` |
+| `X-Triage-Reason` | The model's one-line reason, or the error that caused the fallback; printable ASCII, at most 200 characters |
+
+## Configuration
+
+The deployment's config is `email-triage.toml` next to `wrangler.jsonc`. It is bundled with the Worker
+and parsed at startup, so a broken file fails the deploy and the running version keeps handling mail.
+Start from [`email-triage.example.toml`](email-triage.example.toml).
+
+```toml
+mode = "tag"
+default = "inbox"
+
+[llm]
+provider = "anthropic"
+model = "claude-opus-5-5"
+effort = "low"
+
+[actions.inbox]
+type = "forward"
+to = "me@example.com"
+
+[actions.sms]
+type = "webhook"
+url = "https://notify.example.com/webhook?channels=sms"
+headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
+body = { title = "{code} {sender_domain}", level = "high" }
+
+[[tags]]
+tag = "otp"
+description = "One-time passcodes, sign-in codes and verification links"
+params = { code = "the one-time code, digits or letters as written" }
+actions = ["inbox", "sms"]
+
+[[tags]]
+tag = "inbox"
+description = "Everything else"
+actions = ["inbox"]
+```
+
+### Top level
+
+| Key | Required | Meaning |
+|---|---|---|
+| `mode` | yes | `tag`: label every message with its tag but run only the default tag's actions. `route`: run each tag's own actions. Start with `tag` and read the labels for a while |
+| `default` | yes | The tag for messages no other tag fits, and for every message the model fails to decide |
+
+### `[llm]`
+
+| Key | Required | Meaning |
+|---|---|---|
+| `provider` | yes | `anthropic` (key in the `ANTHROPIC_API_KEY` secret) or `openai` (`OPENAI_API_KEY`) |
+| `model` | yes | The model ID, e.g. `claude-opus-5-5` |
+| `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
+| `context` | no | A few lines about the recipient, added to the prompt, e.g. which senders always matter |
+| `max_body_chars` | no | How much of the body the model sees, default 20000. A longer body is cut, and the prompt says so |
+
+- Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
+  for safety reasons is retried on another model. A model without a fallback just runs alone.
+- OpenAI requests set `store: false`.
+- Requests time out after 60 seconds and are retried once.
+
+### `[actions.<name>]`
+
+An action is named once and used by any number of tags. Names match `^[a-z][a-z0-9_-]{0,31}$`.
+
+`type = "forward"` sends the original message on, unchanged apart from the headers above.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `to` | yes | One address, [verified](https://developers.cloudflare.com/email-service/configuration/destination-addresses/) in Email Routing |
+
+`type = "webhook"` posts JSON.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `url` | yes | An https URL. May use `${VAR}` |
+| `headers` | no | A table of header values, which may use `${VAR}` |
+| `body` | yes | A table posted as JSON. Its strings may use placeholders |
+
+- `${VAR}` is replaced with the Worker variable or secret `VAR` when the webhook runs. It is allowed
+  only in `url` and `headers`, so secrets stay out of bodies.
+- Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
+  `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
+  message was delivered to) and the params of the tag. They are filled inside JSON strings, so message
+  text cannot change the body's structure.
+- A webhook whose body needs a param the model left empty, or that was dropped, is skipped.
+- Redirects count as failures. Each webhook has 10 seconds.
+
+### `[[tags]]`
+
+| Key | Required | Meaning |
+|---|---|---|
+| `tag` | yes | The name the model answers with and `X-Triage` shows; matches `^[a-z][a-z0-9_-]{0,31}$` |
+| `description` | yes | What belongs here. It is all the model knows about the tag |
+| `params` | no | Values to copy out of the message: a table of `name = "description"`. Names match `^[a-z][a-z0-9_]{0,31}$` and cannot be a built-in placeholder |
+| `actions` | yes | Action names. Forwards run first, in this order; then the webhooks run together |
+
+### Checked at startup
+
+- Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
+- Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
+- A webhook may use only placeholders that every tag running it can fill.
+
+## Failure
+
+- A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
+  the sending server with a temporary error, and it retries later. A retry starts over, so the
+  destinations that did succeed get the message again.
+- A failed webhook is logged and does not fail the invocation, since a retry would forward the message
+  again.
+- The model is asked once per delivery attempt; there is no cache or deduplication.
+
+## Logs
+
+One line per message, with metadata only: subjects, bodies and the model's reasons are not logged.
+
+```json
+{"message":"otp by llm","tag":"otp","by":"llm","mode":"route","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
+```
+
+| Field | Value |
+|---|---|
+| `message` | Summary for log viewers; in tag mode it adds the tag that was acted on |
+| `tag`, `by`, `mode` | As in `X-Triage` |
+| `sender_domain` | The domain of the From address |
+| `forwarded` | The destinations the message was forwarded to |
+| `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
+| `dropped` | Params the model filled with text that is not in the message |
+| `error` | Why the model did not decide, or which forward failed |
+| `ms` | Time taken |
+
+The level is error when a forward failed, warning on a fallback or a webhook that was not sent, and
+info otherwise. `observability` is on in `wrangler.jsonc`, so Cloudflare keeps these in
+[Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
+
+## Deploy
+
+1. Turn on [Email Routing](https://developers.cloudflare.com/email-service/) for the domain and verify
+   each forward destination.
+2. Write `email-triage.toml`.
+3. Deploy and set the secrets: the provider's API key, and every `${VAR}` the config uses.
+
+   ```bash
+   npm ci
+   npx wrangler deploy
+   npx wrangler secret put ANTHROPIC_API_KEY
+   npx wrangler secret put NOTIFY_TOKEN
+   ```
+
+4. Send the domain's mail to the Worker: in Email Routing, set an address or the catch-all to
+   *Send to a Worker* → `email-triage`.
+
+- Workers Free allows 10 ms of CPU time per invocation. Waiting for the model is not CPU time, but
+  parsing a large or HTML-heavy message can take longer than that, so Workers Paid is the safer plan.
+- `wrangler.jsonc` holds nothing deployment-specific; `email-triage.toml` is not committed.
+- The message text goes to the configured provider, under that provider's API data terms.
+
+## Development
+
+Requires Node 24 or later.
+
+```bash
+npm ci
+npm test            # vitest in workerd, the runtime the Worker deploys to
+npm run typecheck   # wrangler types, then tsc over src and test
+npm run build       # wrangler deploy --dry-run; needs an email-triage.toml (copy the example)
+```
+
+- The tests run the real SDKs against a fake `fetch`, and check the example config, plus
+  `email-triage.toml` when one is present, so a deployment can validate its own config before uploading.
+- `worker-configuration.d.ts` is generated by `wrangler types` and not committed.
+
+## Security
+
+See [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
