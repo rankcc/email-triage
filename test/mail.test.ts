@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { htmlToText, readMail, senderDomain } from '../src/mail'
+import { DEFAULT_MAIL, mime, stream } from './mime'
+
+const ENVELOPE = { from: 'bounces+123@em.github.com', to: 'me@example.net' }
+
+const CLOUDFLARE_AUTH =
+    'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=github.com header.s=pf2023;\r\n' +
+    ' dkim=fail header.d=other.example; dmarc=pass header.from=github.com policy.dmarc=reject;\r\n' +
+    ' spf=pass (mx.cloudflare.net: domain of x; designates 1.2.3.4) smtp.mailfrom=em.github.com'
+
+describe('readMail', () => {
+    it('reads the header fields, the text body and the envelope', async () => {
+        const mail = await readMail(stream(mime()), ENVELOPE)
+        expect(mail).toEqual({
+            envelopeFrom: 'bounces+123@em.github.com',
+            to: 'me@example.net',
+            from: 'noreply@github.com',
+            fromName: 'GitHub',
+            subject: 'Your sign-in code',
+            date: '2026-12-02T10:00:00.000Z',
+            body: 'Your code is 482913. It expires in 10 minutes.',
+            attachments: [],
+            auth: null,
+        })
+    })
+
+    it('decodes encoded subjects and non-ASCII bodies', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, subject: '您的验证码', text: '验证码：482913' })), ENVELOPE)
+        expect(mail.subject).toBe('您的验证码')
+        expect(mail.body).toBe('验证码：482913')
+    })
+
+    it('turns an HTML-only body into text', async () => {
+        const html = '<html><body><p>Your code is <b>482913</b>.</p><style>p{color:red}</style></body></html>'
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
+        expect(mail.body).toContain('Your code is 482913.')
+        expect(mail.body).not.toMatch(/<|color:red/)
+    })
+
+    it('prefers the text part when the mail has both', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, html: '<p>HTML version</p>' })), ENVELOPE)
+        expect(mail.body).toBe(DEFAULT_MAIL.text)
+    })
+
+    it('lists attachments by file name, leaving out unnamed inline parts', async () => {
+        const attachments = [
+            { filename: 'invoice.pdf', type: 'application/pdf', content: '%PDF' },
+            { filename: null, type: 'image/png', content: 'png', inline: true },
+        ]
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, attachments })), ENVELOPE)
+        expect(mail.attachments).toEqual(['invoice.pdf'])
+    })
+
+    it('copes with a mail that has no From, Subject or body', async () => {
+        const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
+        expect(mail).toMatchObject({ from: '', fromName: '', subject: '', body: '', date: '' })
+    })
+
+    describe('sender authentication', () => {
+        it("reads Cloudflare's results from the first Authentication-Results field", async () => {
+            const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: [CLOUDFLARE_AUTH] })), ENVELOPE)
+            expect(mail.auth).toEqual({ spf: 'pass', dkim: ['pass', 'fail'], dmarc: 'pass' })
+        })
+
+        it('ignores later fields, which the sender may have written', async () => {
+            const prepend = ['Authentication-Results: mx.example.org; spf=fail', CLOUDFLARE_AUTH]
+            const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend })), ENVELOPE)
+            expect(mail.auth).toBeNull()
+        })
+
+        it('treats a field without results as no results', async () => {
+            const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: ['Authentication-Results: mx.cloudflare.net; none'] })), ENVELOPE)
+            expect(mail.auth).toEqual({ dkim: [] })
+        })
+    })
+})
+
+describe('senderDomain', () => {
+    it('is the lowercased part after the last @', () => {
+        expect(senderDomain('NoReply@GitHub.com')).toBe('github.com')
+        expect(senderDomain('"a@b"@mail.example')).toBe('mail.example')
+        expect(senderDomain('')).toBe('')
+    })
+})
+
+describe('htmlToText', () => {
+    it('keeps the text and line structure, dropping markup, styles and comments', () => {
+        const html = '<head><title>t</title></head><div>Hi&nbsp;there</div><!-- x --><p>a &amp; b<br>c &#20320; &#x597D;</p>'
+        expect(htmlToText(html)).toBe('Hi there\na & b\nc 你 好')
+    })
+
+    it('leaves unknown entities as they are', () => {
+        expect(htmlToText('&bogus; &#x110000;')).toBe('&bogus; &#x110000;')
+    })
+})
+
+describe('htmlToText on awkward markup', () => {
+    it('keeps a < that does not open a tag, and drops what follows an unclosed tag', () => {
+        expect(htmlToText('5 < 6 and <b>bold</b>')).toBe('5 < 6 and bold')
+        expect(htmlToText('ok <a href="x')).toBe('ok')
+        expect(htmlToText('ok <style>p{}')).toBe('ok')
+        expect(htmlToText('ok <!-- never closed')).toBe('ok')
+    })
+
+    // Inputs that make backtracking regular expressions take quadratic time: minutes at these
+    // sizes. workerd's clock stands still while code runs, so the test cannot time itself and
+    // relies on finishing at all.
+    it.each([
+        ['unclosed tags', '<a'.repeat(400_000)],
+        ['unclosed comments', '<!--'.repeat(200_000)],
+        ['unclosed hidden elements', '<style>'.repeat(100_000)],
+        ['entity-like runs', '&' + 'a'.repeat(800_000)],
+    ])('stays linear on %s', (_, html) => {
+        expect(htmlToText(html)).toBeTypeOf('string')
+    })
+})
