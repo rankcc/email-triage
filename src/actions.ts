@@ -1,0 +1,69 @@
+import { type Action, isHttps, type WebhookAction } from './config'
+import type { Fetch } from './llm'
+import { expandEnv, render } from './template'
+
+export interface Forwardable {
+    forward(rcptTo: string, headers?: Headers): Promise<unknown>
+}
+
+export interface WebhookResult {
+    name: string
+    status: 'sent' | 'skipped' | 'failed'
+    error?: string
+}
+
+export interface Outcome {
+    forwarded: string[]
+    webhooks: WebhookResult[]
+}
+
+export interface ActionContext {
+    message: Forwardable
+    headers: Record<string, string>
+    values: Record<string, string>
+    env: Record<string, unknown>
+    fetch: Fetch
+}
+
+const WEBHOOK_TIMEOUT_MS = 10_000
+
+// Forwards run first and a failed one fails the run, so the sending server retries and the
+// mail is not lost. Webhooks are extras: their failures are reported, never thrown, since
+// a retry would forward the mail again.
+export async function runActions(actions: Action[], context: ActionContext): Promise<Outcome> {
+    const forwarded: string[] = []
+    for (const action of actions) {
+        if (action.type !== 'forward' || forwarded.includes(action.to)) continue
+        await context.message.forward(action.to, new Headers(context.headers))
+        forwarded.push(action.to)
+    }
+
+    const webhooks = await Promise.all(
+        actions.flatMap((action) => (action.type === 'webhook' ? [post(action, context)] : [])),
+    )
+    return { forwarded, webhooks }
+}
+
+async function post(action: WebhookAction, { values, env, fetch }: ActionContext): Promise<WebhookResult> {
+    const { body, missing } = render(action.body, values)
+    if (body === null) return { name: action.name, status: 'skipped', error: `no value for ${missing.map((name) => `{${name}}`).join(', ')}` }
+
+    try {
+        const url = expandEnv(action.url, env)
+        if (!isHttps(url)) throw new Error('the url is not https')
+        const headers = Object.fromEntries(Object.entries(action.headers).map(([name, value]) => [name, expandEnv(value, env)]))
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+            // A redirect could turn POST into a bodyless GET and falsely appear successful
+            redirect: 'manual',
+            signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        })
+        await response.body?.cancel()
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return { name: action.name, status: 'sent' }
+    } catch (error) {
+        return { name: action.name, status: 'failed', error: (error as Error).message }
+    }
+}
