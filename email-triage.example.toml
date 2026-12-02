@@ -1,0 +1,49 @@
+# email-triage config. Copy it to email-triage.toml next to wrangler.jsonc and edit;
+# README.md describes every key.
+
+# "tag": label each mail with an X-Triage header, but handle all of it the default tag's
+# way. "route": run each tag's own actions. Start with "tag" and read the labels a while.
+mode = "tag"
+
+# The tag for mail no other tag fits, and for every mail the model fails to decide
+default = "inbox"
+
+[llm]
+provider = "anthropic"            # or "openai"
+model = "claude-opus-5-5"
+effort = "low"                    # sorting mail takes little thinking
+# context = "Mail from my bank is always important."
+# max_body_chars = 20000
+
+# Actions are what tags do. Forward destinations must be verified in Email Routing.
+[actions.inbox]
+type = "forward"
+to = "me@example.com"
+
+[actions.promotions]
+type = "forward"
+to = "promotions@example.com"
+
+# Posts to notify-relay (https://github.com/theRank/notify-relay); any JSON webhook works.
+# NOTIFY_TOKEN is a Worker secret.
+[actions.sms]
+type = "webhook"
+url = "https://notify.example.com/webhook?channels=sms"
+headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
+body = { title = "{code} {sender_domain}", level = "high" }
+
+[[tags]]
+tag = "otp"
+description = "One-time passcodes, sign-in codes and verification links"
+params = { code = "the one-time code, digits or letters as written" }
+actions = ["inbox", "sms"]
+
+[[tags]]
+tag = "promotion"
+description = "Marketing, sales and newsletters the person did not ask for"
+actions = ["promotions"]
+
+[[tags]]
+tag = "inbox"
+description = "Everything else"
+actions = ["inbox"]
