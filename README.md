@@ -90,7 +90,7 @@ actions = ["inbox"]
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
 - OpenAI requests set `store: false`.
-- Requests time out after 60 seconds and are retried once.
+- Each request attempt has 60 seconds to receive the headers and read the body. A timed-out attempt is retried once.
 
 ### `[actions.<name>]`
 

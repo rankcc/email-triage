@@ -33,5 +33,12 @@ export function createModel(llm: LlmConfig, env: Record<string, unknown>, fetch:
     const provider = PROVIDERS[llm.provider]
     const apiKey = env[provider.key]
     if (typeof apiKey !== 'string' || apiKey === '') throw new ModelError(`${provider.key} is not set`)
-    return provider.create(llm, { apiKey, fetch })
+    // Both SDKs stop their per-attempt timer when fetch resolves. Keep the network
+    // read inside that deadline so a stalled JSON body is aborted and can be retried.
+    const fetchJsonResponse: Fetch = async (input, init) => {
+        const response = await fetch(input, init)
+        if (response.body === null) return response
+        return new Response(await response.arrayBuffer(), response)
+    }
+    return provider.create(llm, { apiKey, fetch: fetchJsonResponse })
 }

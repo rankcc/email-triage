@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { TIMEOUT_MS } from '../src/llm'
 import { type LogEntry, type LogLevel, triage } from '../src/triage'
 import { config, TOML } from './fixtures'
 import { DEFAULT_MAIL, mime, stream } from './mime'
@@ -180,6 +181,38 @@ describe('triage in tag mode', () => {
 })
 
 describe('when the model cannot decide', () => {
+    it.each(['anthropic', 'openai'] as const)('retries a stalled %s response body and then forwards', async (provider) => {
+        const { message, forwards } = incoming()
+        const attempts: AbortSignal[] = []
+        const { deps: d } = deps(async (_, init) => {
+            const signal = init!.signal!
+            attempts.push(signal)
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode('{'))
+                    signal.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+                },
+            })
+            return new Response(body, { headers: { 'content-type': 'application/json' } })
+        })
+        const cfg = config()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            const delivery = triage(message, { ...ENV, OPENAI_API_KEY: 'sk-test' }, { ...cfg, llm: { ...cfg.llm, provider } }, d)
+            await vi.waitFor(() => expect(attempts).toHaveLength(1))
+            await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+            expect(attempts[0]!.aborted).toBe(true)
+            await vi.advanceTimersByTimeAsync(2_000)
+            expect(attempts).toHaveLength(2)
+            await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+            await delivery
+            expect(attempts[1]!.aborted).toBe(true)
+            expect(forwards[0]!.headers['x-triage-reason']).toBe('provider_error')
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it.each([
         ['the API echoes a key', ENV, network({ status: 401 }), 'provider_error', 401],
         ['the model returns the body as a tag', ENV, network({ tag: DEFAULT_MAIL.text }), 'invalid_verdict', undefined],
