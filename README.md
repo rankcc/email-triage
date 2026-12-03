@@ -139,6 +139,9 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
   the sending server with a temporary error, and it retries later. A retry starts over, so the
   destinations that did succeed get the message again.
+- A Worker stopped for exceeding its CPU limit fails the same way, and nothing is forwarded. The same
+  message costs the same CPU on every retry, so the retries fail until the sender gives up and bounces
+  it. A fixed deployment lets the pending retries through.
 - A failed webhook is logged and does not fail the invocation, since a retry would forward the message
   again.
 - The model is asked once per delivery attempt; there is no cache or deduplication.
@@ -183,8 +186,12 @@ info otherwise. `observability` is on in `wrangler.jsonc`, so Cloudflare keeps t
 4. Send the domain's mail to the Worker: in Email Routing, set an address or the catch-all to
    *Send to a Worker* → `email-triage`.
 
-- Workers Free allows 10 ms of CPU time per invocation. Waiting for the model is not CPU time, but
-  parsing a large or HTML-heavy message can take longer than that, so Workers Paid is the safer plan.
+- CPU time goes mostly to parsing; waiting for the model is not CPU time. Measured in December 2026:
+  15–30 ms for a small message, about 115 ms at 3 MB and 555 ms at 24 MB, near the 25 MiB inbound
+  limit. A message took 6–14 s in all.
+- Workers Free documents 10 ms of CPU time per invocation. In the same test, invocations ran to
+  1.5 s and were stopped at about 2 s. That is observed, not documented, so Workers Paid is the safer
+  plan.
 - `wrangler.jsonc` holds nothing deployment-specific; `email-triage.toml` is not committed.
 - The message text goes to the configured provider, under that provider's API data terms.
 
