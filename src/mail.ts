@@ -2,7 +2,7 @@ import PostalMime, { type Address, type Header } from 'postal-mime'
 
 // Results of the receiving server's checks, as Cloudflare recorded them
 export interface Auth {
-    spf?: string
+    spfMailFrom?: string
     dkim: string[]
     dmarc?: string
 }
@@ -135,7 +135,7 @@ function cloudflareAuth(headers: Header[]): Auth | null {
     const field = headers.find((header) => header.key === 'authentication-results')
     if (field === undefined || field.value.length > MAX_AUTH_FIELD) return null
 
-    const [id, ...results] = field.value.replaceAll(/\([^)]*\)/g, '').split(';')
+    const [id, ...results] = authTokens(field.value).split(';')
     if (id?.trim().split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE) return null
 
     const auth: Auth = { dkim: [] }
@@ -145,8 +145,28 @@ function cloudflareAuth(headers: Header[]): Auth | null {
         const method = match[1]!.toLowerCase()
         const value = match[2]!.toLowerCase()
         if (method === 'dkim') auth.dkim.push(value)
-        else if (method === 'spf') auth.spf ??= value
-        else auth.dmarc ??= value
+        else if (method === 'dmarc') auth.dmarc ??= value
+        else if (/\ssmtp\.mailfrom\s*=/i.test(result)) auth.spfMailFrom ??= value
     }
     return auth
+}
+
+// Quoted values and nested comments can themselves contain semicolons and identity names.
+function authTokens(field: string): string {
+    let tokens = ''
+    let depth = 0
+    let quoted = false
+    for (let i = 0; i < field.length; i++) {
+        const char = field[i]!
+        if ((quoted || depth > 0) && char === '\\') i++
+        else if (depth === 0 && char === '"') {
+            quoted = !quoted
+            tokens += '"'
+        } else if (!quoted && char === '(') {
+            depth++
+            tokens += ' '
+        } else if (depth > 0 && char === ')') depth--
+        else if (!quoted && depth === 0) tokens += char
+    }
+    return tokens
 }

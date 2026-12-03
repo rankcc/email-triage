@@ -60,7 +60,13 @@ describe('readMail', () => {
     describe('sender authentication', () => {
         it("reads Cloudflare's results from the first Authentication-Results field", async () => {
             const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: [CLOUDFLARE_AUTH] })), ENVELOPE)
-            expect(mail.auth).toEqual({ spf: 'pass', dkim: ['pass', 'fail'], dmarc: 'pass' })
+            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dkim: ['pass', 'fail'], dmarc: 'pass' })
+        })
+
+        it('reports the MAIL FROM result when HELO passes first', async () => {
+            const field = 'Authentication-Results: mx.cloudflare.net; spf=pass reason="x smtp.mailfrom=y" smtp.helo=mx.example; spf=fail smtp.mailfrom=user@example.net'
+            const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [field] }), ENVELOPE)
+            expect(mail.auth).toEqual({ spfMailFrom: 'fail', dkim: [] })
         })
 
         it('ignores later fields, which the sender may have written', async () => {

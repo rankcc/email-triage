@@ -19,8 +19,8 @@ each through its official SDK with structured JSON output.
    field, and only when Cloudflare wrote it (authserv-id `mx.cloudflare.net`).
 2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
-   random nonce, and facts from the receiving server (recipient, envelope sender, authentication) sit
-   outside them. The answer must match a JSON schema: a reason, one of your tags, and that tag's params.
+   random nonce, including the envelope sender and recipient addresses. Receiver authentication results
+   sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. By default each extracted value must appear word for word
    in the subject or body shown to the model. Individual fields can allow normalization.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
