@@ -57,7 +57,7 @@ describe('readVerdict', () => {
         ['not JSON', 'otp', 'the answer is not JSON'],
         ['not an object', '["otp"]', 'the answer is not a JSON object'],
         ['without a tag', answer({ reason: 'r' }), 'the answer has no tag'],
-        ['with an unknown tag', answer({ tag: 'spam' }), 'the answer names an unknown tag "spam"'],
+        ['with an unknown tag', answer({ tag: 'spam' }), 'the answer names an unknown tag'],
     ])('rejects an answer %s', (_, text, message) => {
         expect(() => readVerdict(text, config(), SHOWN)).toThrow(new VerdictError(message))
     })

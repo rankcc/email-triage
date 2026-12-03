@@ -31,7 +31,7 @@ refusal, an answer naming no tag), the message gets the default tag.
 | Header | Value |
 |---|---|
 | `X-Triage` | `<tag>; by=llm\|fallback; mode=tag\|route` |
-| `X-Triage-Reason` | The model's reason, or the error that caused the fallback; one line, at most 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047) |
+| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, or `triage_error`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047) |
 
 ## Configuration
 
@@ -162,7 +162,8 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `forwarded` | The destinations the message was forwarded to |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
 | `dropped` | Params the model filled with text that is not in the message |
-| `error` | Why the model did not decide, or which forward failed |
+| `error` | The fallback code, or which forward failed |
+| `provider_status` | The HTTP status code when the model provider reports one on failure |
 | `ms` | Time taken |
 
 The level is error when a forward failed, warning on a fallback or a webhook that was not sent, and

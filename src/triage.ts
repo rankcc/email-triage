@@ -1,9 +1,11 @@
+import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
+import { APIError as OpenAIAPIError } from 'openai'
 import { type Forwardable, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
-import { createModel, type Fetch } from './llm'
+import { createModel, type Fetch, ModelError } from './llm'
 import { type Mail, readMail, senderDomain } from './mail'
 import { buildPrompt } from './prompt'
-import { readVerdict, type Verdict } from './verdict'
+import { readVerdict, type Verdict, VerdictError } from './verdict'
 
 export type LogLevel = 'info' | 'warn' | 'error'
 
@@ -19,6 +21,7 @@ export interface LogEntry {
     webhooks?: WebhookResult[]
     dropped?: string[]
     error?: string
+    provider_status?: number
     ms: number
 }
 
@@ -40,20 +43,38 @@ export interface IncomingMail extends Forwardable {
 
 const MAX_HEADER_TEXT = 200
 
+interface FallbackDiagnostic {
+    error: 'provider_error' | 'invalid_verdict' | 'triage_error'
+    provider_status?: number
+}
+
+function fallbackDiagnostic(caught: unknown): FallbackDiagnostic {
+    if (caught instanceof VerdictError) return { error: 'invalid_verdict' }
+    if (caught instanceof AnthropicAPIError || caught instanceof OpenAIAPIError) {
+        const status = caught.status
+        if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+            return { error: 'provider_error', provider_status: status }
+        }
+        return { error: 'provider_error' }
+    }
+    if (caught instanceof ModelError) return { error: 'provider_error' }
+    return { error: 'triage_error' }
+}
+
 export async function triage(message: IncomingMail, env: Record<string, unknown>, config: Config, deps: Deps): Promise<void> {
     const started = deps.now()
 
     // Anything that keeps the model from deciding sends the mail to the default tag
     let mail: Mail | undefined
     let verdict: Verdict | undefined
-    let error: string | undefined
+    let fallback: FallbackDiagnostic | undefined
     try {
         mail = await readMail(message.raw, { from: message.from, to: message.to })
         const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
         const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
         verdict = readVerdict(answer, config, shown)
     } catch (caught) {
-        error = describe(caught)
+        fallback = fallbackDiagnostic(caught)
     }
 
     const tag = verdict?.tag ?? config.default
@@ -62,7 +83,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const acting = config.mode === 'route' ? tag : config.default
 
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}; mode=${config.mode}` }
-    const reason = headerText(verdict?.reason ?? error ?? '')
+    const reason = headerText(verdict?.reason ?? fallback?.error ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
     const values: Record<string, string> = {
@@ -83,7 +104,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
         ...(verdict !== undefined && verdict.dropped.length > 0 && { dropped: verdict.dropped }),
-        ...(error !== undefined && { error }),
+        ...fallback,
         ms: deps.now() - started,
     })
 
@@ -94,7 +115,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         deps.log('error', { ...entry(), error: `forward failed: ${describe(caught)}` })
         throw caught
     }
-    const troubled = error !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
+    const troubled = fallback !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
     deps.log(troubled ? 'warn' : 'info', entry(outcome))
 }
 
@@ -102,7 +123,7 @@ function summary(tag: Tag, by: string, acting: Tag): string {
     return acting === tag ? `${tag.name} by ${by}` : `${tag.name} by ${by}, handled as ${acting.name}`
 }
 
-// Header values must be one line of ASCII; the reason comes from the model and errors from anywhere
+// Header values must be one line of ASCII
 function headerText(text: string): string {
     const chars = Array.from(text.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, MAX_HEADER_TEXT)
     const line = chars.join('')

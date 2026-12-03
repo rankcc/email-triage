@@ -25,7 +25,7 @@ export function readVerdict(text: string, config: Config, shown: string): Verdic
     const { tag: name, reason, params } = answer as Record<string, unknown>
     if (name === undefined) throw new VerdictError('the answer has no tag')
     const tag = config.tags.find((candidate) => candidate.name === name)
-    if (tag === undefined) throw new VerdictError(`the answer names an unknown tag ${JSON.stringify(name)}`)
+    if (tag === undefined) throw new VerdictError('the answer names an unknown tag')
 
     const values = typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {}
     const kept: Record<string, string> = {}

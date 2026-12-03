@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type LogEntry, type LogLevel, triage } from '../src/triage'
 import { config, TOML } from './fixtures'
-import { mime, stream } from './mime'
+import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENV = { ANTHROPIC_API_KEY: 'sk-ant-test', NOTIFY_TOKEN: 'nr_secret' }
 const NONCE = 'EMAIL-test-nonce'
@@ -32,7 +32,7 @@ function network(verdict: object | { status: number }) {
             return new Response(null, { status: 204 })
         }
         prompts.push((body.messages as { content: string }[])[0]!.content)
-        if ('status' in verdict) return Response.json({ type: 'error', error: { type: 'api_error', message: 'boom' } }, { status: verdict.status, headers: { 'x-should-retry': 'false' } })
+        if ('status' in verdict) return Response.json({ type: 'error', error: { type: 'api_error', message: ENV.ANTHROPIC_API_KEY } }, { status: verdict.status, headers: { 'x-should-retry': 'false' } })
         return Response.json({
             id: 'msg_1',
             type: 'message',
@@ -181,10 +181,10 @@ describe('triage in tag mode', () => {
 
 describe('when the model cannot decide', () => {
     it.each([
-        ['the API fails', ENV, network({ status: 500 }), /^500 /],
-        ['the answer names no known tag', ENV, network({ reason: 'r', tag: 'spam' }), /^the answer names an unknown tag "spam"$/],
-        ['the API key is missing', { NOTIFY_TOKEN: 'x' }, network(OTP), /^ANTHROPIC_API_KEY is not set$/],
-    ])('falls back to the default tag when %s', async (_, env, net, error) => {
+        ['the API echoes a key', ENV, network({ status: 401 }), 'provider_error', 401],
+        ['the model returns the body as a tag', ENV, network({ tag: DEFAULT_MAIL.text }), 'invalid_verdict', undefined],
+        ['the API key is missing', { NOTIFY_TOKEN: 'x' }, network(OTP), 'provider_error', undefined],
+    ] as const)('falls back to the default tag when %s', async (_, env, net, error, status) => {
         const { message, forwards } = incoming()
         const { deps: d, logs } = deps(net.fetch)
         await triage(message, env, config(), d)
@@ -192,9 +192,24 @@ describe('when the model cannot decide', () => {
         expect(forwards).toHaveLength(1)
         expect(forwards[0]!.to).toBe('me@example.com')
         expect(forwards[0]!.headers['x-triage']).toBe('important; by=fallback; mode=route')
-        expect(forwards[0]!.headers['x-triage-reason']).toMatch(error)
+        expect(forwards[0]!.headers['x-triage-reason']).toBe(error)
         expect(logs[0]![0]).toBe('warn')
-        expect(logs[0]![1].error).toMatch(error)
+        expect(logs[0]![1].error).toBe(error)
+        expect(logs[0]![1].provider_status).toBe(status)
+        const diagnostics = JSON.stringify({ forwards, logs })
+        expect(diagnostics).not.toContain(ENV.ANTHROPIC_API_KEY)
+        expect(diagnostics).not.toContain(DEFAULT_MAIL.text)
+    })
+
+    it('uses a generic fallback for unexpected exceptions', async () => {
+        const { message, forwards } = incoming()
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        d.nonce = () => { throw new Error(DEFAULT_MAIL.text) }
+        await triage(message, ENV, config(), d)
+
+        expect(forwards[0]!.headers['x-triage-reason']).toBe('triage_error')
+        expect(logs[0]![1].error).toBe('triage_error')
+        expect(JSON.stringify({ forwards, logs })).not.toContain(DEFAULT_MAIL.text)
     })
 })
 
