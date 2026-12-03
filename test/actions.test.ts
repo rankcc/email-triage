@@ -60,10 +60,11 @@ describe('runActions', () => {
         expect(requests).toHaveLength(0)
     })
 
-    it('posts the rendered body as JSON, with environment references filled in', async () => {
+    it.each(['Content-Type', 'content-type'])('posts JSON with a single media type when %s is configured', async (header) => {
         const { message } = fakeMessage()
         const { fetch, requests } = fakeFetch()
-        const outcome = await runActions([MAIN, SMS], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+        const webhook = { ...SMS, headers: { ...SMS.headers, [header]: 'application/json' } }
+        const outcome = await runActions([MAIN, webhook], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
 
         expect(outcome.webhooks).toEqual([{ name: 'sms', status: 'sent' }])
         const request = requests[0]!

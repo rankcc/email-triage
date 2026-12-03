@@ -51,10 +51,12 @@ async function post(action: WebhookAction, { values, env, fetch }: ActionContext
     try {
         const url = expandEnv(action.url, env)
         if (!isHttps(url)) throw new Error('the url is not https')
-        const headers = Object.fromEntries(Object.entries(action.headers).map(([name, value]) => [name, expandEnv(value, env)]))
+        const headers = new Headers()
+        for (const [name, value] of Object.entries(action.headers)) headers.append(name, expandEnv(value, env))
+        headers.set('Content-Type', 'application/json')
         const response = await fetch(url, {
             method: 'POST',
-            headers: { ...headers, 'content-type': 'application/json' },
+            headers,
             body: JSON.stringify(body),
             // A redirect could turn POST into a bodyless GET and falsely appear successful
             redirect: 'manual',
