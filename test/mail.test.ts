@@ -85,6 +85,20 @@ describe('senderDomain', () => {
 })
 
 describe('htmlToText', () => {
+    it('preserves offsets around Unicode text and mixed-case hidden tags', () => {
+        expect(htmlToText('İstanbul<STYLE>.secret{}İ</sTyLe><P>Code</P>')).toBe('İstanbulCode')
+        expect(htmlToText('<style>x</stylesheet>hidden</STYLE>visible')).toBe('visible')
+    })
+
+    it.each([
+        ['<p title="A > B">Code</p>', 'Code'],
+        ["<p title='A > B'>Code</p>", 'Code'],
+        ['before <a title="unterminated > attribute', 'before'],
+        ['<style>hidden</style data-x=">">Visible', 'Visible'],
+    ])('respects quotes in %s', (html, visible) => {
+        expect(htmlToText(html)).toBe(visible)
+    })
+
     it('keeps the text and line structure, dropping markup, styles and comments', () => {
         const html = '<head><title>t</title></head><div>Hi&nbsp;there</div><!-- x --><p>a &amp; b<br>c &#20320; &#x597D;</p>'
         expect(htmlToText(html)).toBe('Hi there\na & b\nc 你 好')

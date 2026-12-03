@@ -52,11 +52,10 @@ export function senderDomain(address: string): string {
     return at === -1 ? '' : address.slice(at + 1).toLowerCase()
 }
 
-// One forward pass with indexOf, so hostile markup (thousands of unclosed tags or
-// comments) costs linear time; regular expressions over it would backtrack.
+// Advance past each tag once so even unclosed markup takes linear time.
 export function htmlToText(html: string): string {
     const source = html.slice(0, MAX_HTML_CHARS)
-    const lower = source.toLowerCase()
+    const tagName = /<\/?([a-z][a-z0-9]*)(?=[\t\n\f\r />])/iy
     let text = ''
     let i = 0
     while (i < source.length) {
@@ -78,14 +77,17 @@ export function htmlToText(html: string): string {
             i = lt + 1
             continue
         }
-        const gt = source.indexOf('>', lt + 1)
+        const gt = tagEnd(source, lt + 1)
         if (gt === -1) break
         const closing = source[lt + 1] === '/'
-        const name = /^<\/?([a-z0-9]+)/.exec(lower.slice(lt, Math.min(gt, lt + 16)))?.[1] ?? ''
+        tagName.lastIndex = lt
+        const name = tagName.exec(source)?.[1]?.toLowerCase() ?? ''
         i = gt + 1
         if (!closing && HIDDEN.has(name)) {
-            const close = lower.indexOf(`</${name}`, i)
-            const end = close === -1 ? -1 : source.indexOf('>', close)
+            const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'ig')
+            close.lastIndex = i
+            if (!close.test(source)) break
+            const end = tagEnd(source, close.lastIndex)
             if (end === -1) break
             i = end + 1
         } else if (name === 'br' || (closing && BLOCKS.has(name))) {
@@ -97,6 +99,21 @@ export function htmlToText(html: string): string {
         .replaceAll(/ ?\n ?/g, '\n')
         .replaceAll(/\n{3,}/g, '\n\n')
         .trim()
+}
+
+function tagEnd(source: string, start: number): number {
+    let quote = ''
+    for (let i = start; i < source.length; i++) {
+        const char = source[i]!
+        if (quote !== '') {
+            if (char === quote) quote = ''
+        } else if (char === '"' || char === "'") {
+            quote = char
+        } else if (char === '>') {
+            return i
+        }
+    }
+    return -1
 }
 
 function decodeEntities(text: string): string {
