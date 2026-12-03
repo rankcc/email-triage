@@ -37,6 +37,7 @@ export interface Tag {
 }
 
 export interface Config {
+    unforwardableWebhook?: WebhookAction
     mode: 'tag' | 'route'
     default: Tag
     llm: LlmConfig
@@ -74,7 +75,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['mode', 'default', 'llm', 'actions', 'tags'], '')
+    onlyKeys(root, ['mode', 'default', 'llm', 'actions', 'tags', 'unforwardable_webhook'], '')
 
     const mode = root.mode
     if (mode === undefined) fail('mode is required: "tag" or "route"')
@@ -98,7 +99,18 @@ export function parseConfig(source: string): Config {
         }
     }
 
-    return { mode, default: fallback, llm, tags }
+    const config: Config = { mode, default: fallback, llm, tags }
+    if (root.unforwardable_webhook !== undefined) {
+        const hook = typeof root.unforwardable_webhook === 'string' ? actions.get(root.unforwardable_webhook) : undefined
+        if (hook?.action.type !== 'webhook') fail('unforwardable_webhook must name a webhook action')
+        for (const [name, used] of hook.placeholders) {
+            if (name === 'tag' || !(BUILT_INS as readonly string[]).includes(name)) {
+                fail(`${used}: {${name}} is unavailable for unforwardable_webhook`)
+            }
+        }
+        config.unforwardableWebhook = hook.action
+    }
+    return config
 }
 
 function readLlm(value: unknown): LlmConfig {

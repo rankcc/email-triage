@@ -8,6 +8,53 @@ afterEach(() => {
 })
 
 describe('the deployed handler', () => {
+    describe('when the message cannot be forwarded', () => {
+        const source = 'unforwardable_webhook = "notice"\n' + example + `
+[actions.notice]
+type = "webhook"
+url = "https://notify.example.com/blocked"
+body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", recipient = "{to}" }
+`
+        function blocked() {
+            return {
+                canBeForwarded: false, from: 'bounce@example.org', to: 'me@example.net',
+                headers: new Headers({ From: 'Sender <hello@example.org>', Subject: '=?UTF-8?B?Q2Fmw6k=?=' }),
+                get raw() { throw new Error('unexpected body read') },
+                forward: vi.fn(),
+            }
+        }
+        const ctx = {} as ExecutionContext
+        const env = { ANTHROPIC_API_KEY: 'sk-test' } as Env
+
+        it('notifies with headers alone and completes after a successful webhook', async () => {
+            const message = blocked()
+            const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+                expect(String(input)).toBe('https://notify.example.com/blocked')
+                expect(JSON.parse(String(init?.body))).toEqual({ subject: 'Café', sender: 'hello@example.org', domain: 'example.org', recipient: 'me@example.net' })
+                return new Response(null, { status: 204 })
+            })
+            await createWorker(source).email!(message as unknown as ForwardableEmailMessage, env, ctx)
+            expect(fetched).toHaveBeenCalledTimes(1)
+            expect(message.forward).not.toHaveBeenCalled()
+        })
+
+        it.each([false, true])('fails delivery when no notification succeeds (configured=%s)', async (configured) => {
+            const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 502 }))
+            const message = blocked()
+            await expect(createWorker(configured ? source : example).email!(message as unknown as ForwardableEmailMessage, env, ctx))
+                .rejects.toThrow('unforwardable')
+            expect(fetched).toHaveBeenCalledTimes(configured ? 1 : 0)
+            expect(message.forward).not.toHaveBeenCalled()
+        })
+
+        it.each(['{tag}', '{code}'])('rejects unavailable notification placeholder %s', placeholder => {
+            expect(() => createWorker(source.replace('subject = "{subject}"', `subject = "${placeholder}"`))).toThrow(/unforwardable_webhook/)
+        })
+        it.each(['inbox', 'absent'])('requires the notification action %s to resolve to a webhook', name => {
+            expect(() => createWorker(source.replace('"notice"', `"${name}"`))).toThrow(/must name a webhook/)
+        })
+    })
+
     it('rejects a broken config when built, before any mail arrives', () => {
         expect(() => createWorker('mode = "sort"')).toThrow('mode must be "tag" or "route"')
     })

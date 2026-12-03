@@ -9,7 +9,7 @@ Email Routing ──→ read the message ──→ the model picks a tag ──�
                   (body, sender auth)   and copies its params     forward · webhook
 ```
 
-There are no rules of its own: every message goes to the model. Anthropic and OpenAI are supported,
+Every forwardable message goes to the model. Anthropic and OpenAI are supported,
 each through its official SDK with structured JSON output.
 
 ## How a message is handled
@@ -76,6 +76,7 @@ actions = ["inbox"]
 |---|---|---|
 | `mode` | yes | `tag`: label every message with its tag but run only the default tag's actions. `route`: run each tag's own actions. Start with `tag` and read the labels for a while |
 | `default` | yes | The tag for messages no other tag fits, and for every message the model fails to decide |
+| `unforwardable_webhook` | no | Name of the webhook to notify when Cloudflare marks a message as unforwardable |
 
 ### `[llm]`
 
@@ -146,6 +147,10 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
   the sending server with a temporary error, and it retries later. A retry starts over, so the
   destinations that did succeed get the message again.
+- If Cloudflare marks a message as unforwardable, the Worker skips classification and forwarding.
+  Set the top-level `unforwardable_webhook = "notice"` to use an `[actions.notice]` webhook on this path.
+  Its body can use `{from}`, `{sender_domain}`, `{subject}` and `{to}`. Successful notification completes
+  the invocation. A missing or unsuccessful notification fails delivery for retry.
 - A Worker stopped for exceeding its CPU limit fails the same way, and nothing is forwarded. The same
   message costs the same CPU on every retry, so the retries fail until the sender gives up and bounces
   it. A fixed deployment lets the pending retries through.

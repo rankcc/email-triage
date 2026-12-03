@@ -49,12 +49,12 @@ export async function runActions(actions: Action[], context: ActionContext): Pro
     }
 
     const webhooks = await Promise.all(
-        actions.flatMap((action) => (action.type === 'webhook' ? [post(action, context)] : [])),
+        actions.flatMap((action) => (action.type === 'webhook' ? [postWebhook(action, context)] : [])),
     )
     return { forwarded, webhooks }
 }
 
-async function post(action: WebhookAction, { values, env, fetch }: ActionContext): Promise<WebhookResult> {
+export async function postWebhook(action: WebhookAction, { values, env, fetch }: Pick<ActionContext, 'values' | 'env' | 'fetch'>): Promise<WebhookResult> {
     const { body, missing } = render(action.body, values)
     if (body === null) return { name: action.name, status: 'skipped', error: `no value for ${missing.map((name) => `{${name}}`).join(', ')}` }
 
