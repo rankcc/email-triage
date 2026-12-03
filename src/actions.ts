@@ -1,6 +1,6 @@
 import { type Action, isHttps, type WebhookAction } from './config'
 import type { Fetch } from './llm'
-import { expandEnv, render } from './template'
+import { expandEnv, MissingEnv, render } from './template'
 
 export interface Forwardable {
     forward(rcptTo: string, headers?: Headers): Promise<unknown>
@@ -58,9 +58,11 @@ async function post(action: WebhookAction, { values, env, fetch }: ActionContext
     const { body, missing } = render(action.body, values)
     if (body === null) return { name: action.name, status: 'skipped', error: `no value for ${missing.map((name) => `{${name}}`).join(', ')}` }
 
+    const failed = (error: string): WebhookResult => ({ name: action.name, status: 'failed', error })
+    const signal = AbortSignal.timeout(WEBHOOK_TIMEOUT_MS)
     try {
         const url = expandEnv(action.url, env)
-        if (!isHttps(url)) throw new Error('the url is not https')
+        if (!isHttps(url)) return failed('the url is not https')
         const headers = new Headers()
         for (const [name, value] of Object.entries(action.headers)) headers.append(name, expandEnv(value, env))
         headers.set('Content-Type', 'application/json')
@@ -70,12 +72,13 @@ async function post(action: WebhookAction, { values, env, fetch }: ActionContext
             body: JSON.stringify(body),
             // A redirect could turn POST into a bodyless GET and falsely appear successful
             redirect: 'manual',
-            signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+            signal,
         })
         await response.body?.cancel()
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        if (!response.ok) return failed(`HTTP ${response.status}`)
         return { name: action.name, status: 'sent' }
     } catch (error) {
-        return { name: action.name, status: 'failed', error: (error as Error).message }
+        if (error instanceof MissingEnv) return failed(error.message)
+        return failed(signal.aborted ? 'timeout' : 'request_failed')
     }
 }

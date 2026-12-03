@@ -93,6 +93,13 @@ describe('runActions', () => {
     })
 
     describe('a failed webhook is reported, not thrown, and others still run', () => {
+        it('keeps an expanded URL out of transport diagnostics', async () => {
+            const { message } = fakeMessage()
+            const { fetch } = fakeFetch(request => { throw new Error(request.url) })
+            const action = { ...SMS, url: 'https://notify.example.com/${NOTIFY_TOKEN}' }
+            const result = await runActions([action], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'request_failed' }])
+        })
         const other: Action = { ...SMS, name: 'other', url: 'https://hooks.example.com/other', headers: {} }
         const failingNotify = (respond: () => Response) => (request: Request) =>
             new URL(request.url).hostname === 'notify.example.com' ? respond() : new Response(null, { status: 204 })
