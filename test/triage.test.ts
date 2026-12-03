@@ -108,15 +108,61 @@ describe('triage in route mode', () => {
         expect(logs[0]![1]).toMatchObject({ dropped: ['code'], webhooks: [{ name: 'sms', status: 'skipped', error: 'no value for {code}' }] })
     })
 
-    it('keeps the reason header to one line of printable ASCII', async () => {
-        const { message, forwards } = incoming()
-        const net = network({ ...OTP, reason: `Sign-in\r\ncode 验证码 ${'x'.repeat(300)}` })
-        await triage(message, ENV, config(), deps(net.fetch).deps)
-        const reason = forwards[0]!.headers['x-triage-reason']!
+    it('keeps an ASCII reason as plain text on one line, cut to 200 characters', async () => {
+        const reason = await reasonHeader(`Sign-in\r\ncode\t${'x'.repeat(300)}`)
         expect(reason).toMatch(/^Sign-in code x+$/)
         expect(reason.length).toBe(200)
     })
+
+    it('sends any other reason as UTF-8 encoded-words on one line, cut to 200 characters', async () => {
+        const reason = await reasonHeader(`Sign-in\r\ncode 验证码 for 张三 ${'x'.repeat(300)}`)
+        const words = reason.split(' ')
+        for (const word of words) {
+            expect(word).toMatch(/^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/)
+            expect(word.length).toBeLessThanOrEqual(75)
+        }
+        const text = decode(reason)
+        expect(text).toMatch(/^Sign-in code 验证码 for 张三 x+$/)
+        expect([...text]).toHaveLength(200)
+    })
+
+    it('ends each encoded-word on a whole character', async () => {
+        const text = '验证码😀'.repeat(60)
+        const reason = await reasonHeader(text)
+        expect(reason.split(' ').length).toBeGreaterThan(1)
+        // Each word must decode alone, so no character's bytes straddle two words
+        for (const word of reason.split(' ')) expect(() => decodeWord(word)).not.toThrow()
+        expect(decode(reason)).toBe([...text].slice(0, 200).join(''))
+    })
+
+    it('stays within the 2 KB header value limit at 200 four-byte characters', async () => {
+        const reason = await reasonHeader('😀'.repeat(250))
+        expect(reason.length).toBeLessThanOrEqual(2048)
+        expect(decode(reason)).toBe('😀'.repeat(200))
+    })
+
+    it('encodes ASCII that a reader would take for an encoded-word', async () => {
+        const reason = await reasonHeader('Looks like =?UTF-8?B?5byg5LiJ?= to a reader')
+        expect(reason).toMatch(/^=\?UTF-8\?B\?/)
+        expect(decode(reason)).toBe('Looks like =?UTF-8?B?5byg5LiJ?= to a reader')
+    })
 })
+
+async function reasonHeader(reason: string): Promise<string> {
+    const { message, forwards } = incoming()
+    await triage(message, ENV, config(), deps(network({ ...OTP, reason }).fetch).deps)
+    return forwards[0]!.headers['x-triage-reason']!
+}
+
+function decodeWord(word: string): string {
+    const base64 = /^=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/.exec(word)![1]!
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)))
+}
+
+// Space between encoded-words is not part of the text (RFC 2047, section 6.2)
+function decode(header: string): string {
+    return header.split(' ').map(decodeWord).join('')
+}
 
 describe('triage in tag mode', () => {
     it("labels mail with the model's tag but runs only the default tag's actions", async () => {

@@ -102,13 +102,37 @@ function summary(tag: Tag, by: string, acting: Tag): string {
     return acting === tag ? `${tag.name} by ${by}` : `${tag.name} by ${by}, handled as ${acting.name}`
 }
 
-// Header values must be one line; the reason comes from the model and errors from anywhere
+// Header values must be one line of ASCII; the reason comes from the model and errors from anywhere
 function headerText(text: string): string {
-    return text
-        .replaceAll(/[^\x20-\x7e]+/g, ' ')
-        .replaceAll(/ {2,}/g, ' ')
-        .trim()
-        .slice(0, MAX_HEADER_TEXT)
+    const chars = Array.from(text.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, MAX_HEADER_TEXT)
+    const line = chars.join('')
+    // Plain ASCII that looks like an encoded-word would be decoded by the reader, so it is encoded too
+    if (/^[\x20-\x7e]*$/.test(line) && !line.includes('=?')) return line
+    return encodedWords(chars)
+}
+
+// RFC 2047 caps an encoded-word at 75 characters: "=?UTF-8?B?" and "?=" leave 63 for base64, or 45 bytes
+const MAX_WORD_BYTES = 45
+
+// Each word ends on a whole character, since a reader decodes the words one by one
+function encodedWords(chars: string[]): string {
+    const encoder = new TextEncoder()
+    const words: string[] = []
+    let bytes: number[] = []
+    for (const char of chars) {
+        const encoded = encoder.encode(char)
+        if (bytes.length + encoded.length > MAX_WORD_BYTES) {
+            words.push(encodedWord(bytes))
+            bytes = []
+        }
+        bytes.push(...encoded)
+    }
+    if (bytes.length > 0) words.push(encodedWord(bytes))
+    return words.join(' ')
+}
+
+function encodedWord(bytes: number[]): string {
+    return `=?UTF-8?B?${btoa(String.fromCharCode(...bytes))}?=`
 }
 
 function describe(error: unknown): string {
