@@ -1,7 +1,12 @@
 node_modules/
 dist/
 .wrangler/
+.env
+.env.*
 .dev.vars
+.dev.vars.*
+!.env.example
+!.dev.vars.example
 worker-configuration.d.ts
 # A deployment's own config; email-triage.example.toml shows its shape
 /email-triage.toml
