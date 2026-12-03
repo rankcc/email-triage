@@ -91,6 +91,11 @@ describe('senderDomain', () => {
 })
 
 describe('htmlToText', () => {
+    it('keeps visible text after an implicit head end and skips hidden head content', () => {
+        const head = '<html><head><meta charset="UTF-8"><!-- <body> --><script>"<body>"</script><title>hidden</title>'
+        expect(htmlToText(head + '<body><p>Receipt</p></body>')).toBe('Receipt')
+        expect(htmlToText(head + '<p>Receipt</p>')).toBe('Receipt')
+    })
     it('preserves offsets around Unicode text and mixed-case hidden tags', () => {
         expect(htmlToText('İstanbul<STYLE>.secret{}İ</sTyLe><P>Code</P>')).toBe('İstanbulCode')
         expect(htmlToText('<style>x</stylesheet>hidden</STYLE>visible')).toBe('visible')
@@ -111,7 +116,7 @@ describe('htmlToText', () => {
     })
 
     it('leaves unknown entities as they are', () => {
-        expect(htmlToText('&bogus; &#x110000;')).toBe('&bogus; &#x110000;')
+        expect(htmlToText('&bogus; &#x110000;')).toBe('&bogus; �')
     })
 })
 

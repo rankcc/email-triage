@@ -1,3 +1,4 @@
+import { decodeHTML } from 'entities'
 import PostalMime, { type Address, type Header } from 'postal-mime'
 
 // Results of the receiving server's checks, as Cloudflare recorded them
@@ -25,11 +26,10 @@ const CLOUDFLARE = 'mx.cloudflare.net'
 const MAX_AUTH_FIELD = 8192
 // HTML runs to many times the text it shows, and the prompt shows a bounded amount of text
 const MAX_HTML_CHARS = 1_000_000
-// Elements whose content is not text a reader sees
-const HIDDEN = new Set(['head', 'style', 'script', 'title'])
+// Skip head metadata individually: HTML permits the head to end without a closing tag.
+const HIDDEN = new Set(['style', 'script', 'title', 'template'])
 // Elements that end a line when they close
 const BLOCKS = new Set(['p', 'div', 'tr', 'li', 'table', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 export async function readMail(raw: ReadableStream<Uint8Array> | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
@@ -61,10 +61,10 @@ export function htmlToText(html: string): string {
     while (i < source.length) {
         const lt = source.indexOf('<', i)
         if (lt === -1) {
-            text += source.slice(i)
+            text += decodeHTML(source.slice(i))
             break
         }
-        text += source.slice(i, lt)
+        text += decodeHTML(source.slice(i, lt))
         if (source.startsWith('<!--', lt)) {
             const end = source.indexOf('-->', lt + 4)
             if (end === -1) break
@@ -94,7 +94,7 @@ export function htmlToText(html: string): string {
             text += '\n'
         }
     }
-    return decodeEntities(text)
+    return text
         .replaceAll(/[ \t\u00a0]+/g, ' ')
         .replaceAll(/ ?\n ?/g, '\n')
         .replaceAll(/\n{3,}/g, '\n\n')
@@ -114,14 +114,6 @@ function tagEnd(source: string, start: number): number {
         }
     }
     return -1
-}
-
-function decodeEntities(text: string): string {
-    return text.replaceAll(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{1,8});/gi, (entity, name: string) => {
-        if (!name.startsWith('#')) return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()]! : entity
-        const code = name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10)
-        return code <= 0x10ffff ? String.fromCodePoint(code) : entity
-    })
 }
 
 function mailbox(address: Address | undefined): { address: string; name: string } {

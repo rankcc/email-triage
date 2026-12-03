@@ -60,6 +60,14 @@ function deps(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<R
 const OTP = { reason: 'A sign-in code from GitHub.', tag: 'otp', params: { code: '482913' } }
 
 describe('triage in route mode', () => {
+    it('delivers verbatim text as displayed in an HTML-only receipt', async () => {
+        const { message } = incoming()
+        message.raw = stream(mime({ html: '<head><title>Receipt</title><body><p>Caf&eacute; &pound;25</p>' }))
+        const net = network({ ...OTP, params: { code: 'Café £25' } })
+        await triage(message, ENV, config(), deps(net.fetch).deps)
+        expect(net.prompts[0]).toContain('Café £25')
+        expect(net.webhooks[0]?.body).toMatchObject({ title: 'Café £25 ' })
+    })
     it("acts on the model's tag: forwards with headers, posts the webhook and logs a summary", async () => {
         const { message, forwards } = incoming()
         const net = network(OTP)
