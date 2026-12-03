@@ -29,7 +29,7 @@ body = { title = "{code} {sender_domain}", level = "high" }
 [[tags]]
 tag = "otp"
 description = "One-time codes and sign-in links"
-params = { code = "the verification code" }
+params = { code = { description = "the verification code", verbatim = true } }
 actions = ["main", "sms"]
 
 [[tags]]

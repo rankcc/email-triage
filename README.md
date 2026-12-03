@@ -21,8 +21,8 @@ each through its official SDK with structured JSON output.
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. Receiver authentication results
    sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
-3. **Check.** The tag must be one of yours. By default each extracted value must appear word for word
-   in the subject or body shown to the model. Individual fields can allow normalization.
+3. **Check.** The tag must be one of yours. A field with `verbatim = true` must appear word for word
+   in the subject or body shown to the model. Other fields can use the format in their description.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
@@ -61,7 +61,7 @@ body = { title = "{code} {sender_domain}", level = "high" }
 [[tags]]
 tag = "otp"
 description = "One-time passcodes, sign-in codes and verification links"
-params = { code = "the one-time code, digits or letters as written" }
+params = { code = { description = "the one-time code", verbatim = true } }
 actions = ["inbox", "sms"]
 
 [[tags]]
@@ -136,8 +136,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
-- A string param description requires a verbatim match. To accept a normalized model value for one field,
-  use e.g. `params = { code = "verification code", amount = { description = "amount as GBP 25.00", verbatim = false } }`.
+- A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
+  Set `verbatim = true` on individual fields that require an exact match, as in the code example above.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill. In tag mode, a default webhook
   handling multiple tags can use built-in placeholders only.

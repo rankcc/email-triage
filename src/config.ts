@@ -234,7 +234,7 @@ function readParams(value: unknown, where: string): Tag['params'] {
         if (!PARAM.test(name)) fail(`${where}: param ${JSON.stringify(name)} must match ${PARAM}`)
         if ((BUILT_INS as readonly string[]).includes(name)) fail(`${where}: param "${name}" is built in`)
         let description: unknown = spec
-        let verbatim = true
+        let verbatim = false
         if (isTable(spec)) {
             onlyKeys(spec, ['description', 'verbatim'], `${where}.params.${name}`)
             description = spec.description

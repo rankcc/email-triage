@@ -34,7 +34,7 @@ function system(config: Config): string {
     const tags = config.tags
         .map((tag) => {
             const params = Object.entries(tag.params).map(([name, { description, verbatim }]) =>
-                `  - ${name}: ${description}${verbatim ? '' : ' (may normalize as described)'}\n`)
+                `  - ${name}: ${description}${verbatim ? ' (verbatim)' : ''}\n`)
             return `- ${tag.name}: ${tag.description}\n${params.length > 0 ? `  params:\n${params.join('')}` : ''}`
         })
         .join('')
@@ -50,7 +50,8 @@ function system(config: Config): string {
         'Answer with JSON:\n' +
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
-        '- params: copy each value exactly from the subject or body unless the chosen tag marks it for normalization. ' +
+        '- params: extract values from the subject or body in the format described for the chosen tag. ' +
+        'For fields marked (verbatim), copy the value exactly from the subject or body. ' +
         'Use null for missing values and for params of other tags.\n'
     )
 }

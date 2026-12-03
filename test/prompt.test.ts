@@ -10,7 +10,7 @@ describe('buildPrompt', () => {
         const { system } = buildPrompt(config(), MAIL, NONCE).prompt
 
         it('lists each tag with its description and params', () => {
-            expect(system).toContain('- otp: One-time codes and sign-in links\n  params:\n  - code: the verification code\n')
+            expect(system).toContain('- otp: One-time codes and sign-in links\n  params:\n  - code: the verification code (verbatim)\n')
             expect(system).toContain('- ad: Marketing and promotions\n')
             expect(system).toContain('- important: Everything else\n')
         })
@@ -105,14 +105,16 @@ describe('buildPrompt', () => {
         expect(extract('ABC').params).toEqual({ code: 'ABC' })
     })
 
-    it('normalizes only configured fields of the chosen tag', () => {
-        const cfg = config(TOML.replace('code = "the verification code"', 'code = "the verification code", amount = { description = "amount in GBP", verbatim = false }'))
-        const { prompt, shown } = buildPrompt(cfg, { ...MAIL, body: 'Total: £25' }, NONCE)
-        expect(prompt.system).toMatch(/amount: amount in GBP.*normalize/i)
-        const result = readVerdict(JSON.stringify({ tag: 'otp', params: { amount: 'GBP 25', code: '0000' } }), cfg, shown)
-        expect(result.params).toEqual({ amount: 'GBP 25' })
-        expect(result.dropped).toEqual(['code'])
-    })
+    it.each(['"amount in GBP"', '{ description = "amount in GBP" }', '{ description = "amount in GBP", verbatim = false }'])(
+        'accepts a normalized amount alongside a verbatim code with amount = %s', (amount) => {
+            const cfg = config(TOML.replace('params = { code', `params = { amount = ${amount}, code`))
+            const { prompt, shown } = buildPrompt(cfg, { ...MAIL, body: 'Total: £25' }, NONCE)
+            expect(prompt.system).toContain('amount: amount in GBP\n')
+            const result = readVerdict(JSON.stringify({ tag: 'otp', params: { amount: 'GBP 25', code: '0000' } }), cfg, shown)
+            expect(result.params).toEqual({ amount: 'GBP 25' })
+            expect(result.dropped).toEqual(['code'])
+        },
+    )
 
     describe('the output schema', () => {
         it('allows only the configured tags and every param, each null or a string', () => {
@@ -145,7 +147,7 @@ describe('buildPrompt', () => {
         })
 
         it('has no params when no tag declares any', () => {
-            const source = TOML.replace('params = { code = "the verification code" }\nactions = ["main", "sms"]', 'actions = ["main"]')
+            const source = TOML.replace(/^params = .*\nactions = \["main", "sms"\]/m, 'actions = ["main"]')
             const { schema } = buildPrompt(config(source), MAIL, NONCE).prompt
             expect(schema).toMatchObject({ required: ['reason', 'tag'] })
             expect(Object.keys(schema.properties as object)).toEqual(['reason', 'tag'])

@@ -75,7 +75,7 @@ describe('parseConfig', () => {
 
         const otp = config.tags[0]!
         expect(otp.description).toBe('One-time codes')
-        expect(otp.params).toEqual({ code: { description: 'the verification code', verbatim: true } })
+        expect(otp.params).toEqual({ code: { description: 'the verification code', verbatim: false } })
         expect(otp.actions).toEqual([
             { name: 'main', type: 'forward', to: 'me@example.com' },
             {
