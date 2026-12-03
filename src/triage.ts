@@ -1,6 +1,6 @@
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import { APIError as OpenAIAPIError } from 'openai'
-import { type Forwardable, type Outcome, runActions, type WebhookResult } from './actions'
+import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
 import { type Mail, readMail, senderDomain } from './mail'
@@ -18,6 +18,7 @@ export interface LogEntry {
     mode: Config['mode']
     sender_domain: string
     forwarded?: string[]
+    failed_to?: string
     webhooks?: WebhookResult[]
     dropped?: string[]
     error?: string
@@ -112,7 +113,11 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     try {
         outcome = await runActions(acting.actions, { message, headers, values, env, fetch: deps.fetch })
     } catch (caught) {
-        deps.log('error', { ...entry(), error: `forward failed: ${describe(caught)}` })
+        if (caught instanceof ForwardError) {
+            deps.log('error', { ...entry(), error: 'forward_failed', forwarded: caught.forwarded, failed_to: caught.failedTo })
+        } else {
+            deps.log('error', { ...entry(), error: 'action_failed' })
+        }
         throw caught
     }
     const troubled = fallback !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
@@ -154,8 +159,4 @@ function encodedWords(chars: string[]): string {
 
 function encodedWord(bytes: number[]): string {
     return `=?UTF-8?B?${btoa(String.fromCharCode(...bytes))}?=`
-}
-
-function describe(error: unknown): string {
-    return error instanceof Error ? error.message : String(error)
 }

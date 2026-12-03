@@ -17,6 +17,12 @@ export interface Outcome {
     webhooks: WebhookResult[]
 }
 
+export class ForwardError extends Error {
+    constructor(readonly forwarded: string[], readonly failedTo: string) {
+        super('forward_failed')
+    }
+}
+
 export interface ActionContext {
     message: Forwardable
     headers: Record<string, string>
@@ -34,7 +40,11 @@ export async function runActions(actions: Action[], context: ActionContext): Pro
     const forwarded: string[] = []
     for (const action of actions) {
         if (action.type !== 'forward' || forwarded.includes(action.to)) continue
-        await context.message.forward(action.to, new Headers(context.headers))
+        try {
+            await context.message.forward(action.to, new Headers(context.headers))
+        } catch {
+            throw new ForwardError(forwarded, action.to)
+        }
         forwarded.push(action.to)
     }
 

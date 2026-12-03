@@ -54,9 +54,9 @@ describe('runActions', () => {
     it('lets a failed forward fail the run, before any webhook', async () => {
         const { message } = fakeMessage('archive@example.com')
         const { fetch, requests } = fakeFetch()
-        await expect(runActions([SMS, MAIN, COPY], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })).rejects.toThrow(
-            'destination address is not verified',
-        )
+        await expect(runActions([SMS, MAIN, COPY], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })).rejects.toMatchObject({
+            message: 'forward_failed', forwarded: ['me@example.com'], failedTo: 'archive@example.com',
+        })
         expect(requests).toHaveLength(0)
     })
 

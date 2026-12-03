@@ -164,9 +164,10 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `tag`, `by`, `mode` | As in `X-Triage` |
 | `sender_domain` | The domain of the From address |
 | `forwarded` | The destinations the message was forwarded to |
+| `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
 | `dropped` | Params the model filled with text that is not in the message |
-| `error` | The fallback code, or which forward failed |
+| `error` | The fallback code, `forward_failed` for a failed delivery, or `action_failed` for another action exception |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
 | `ms` | Time taken |
 

@@ -247,15 +247,21 @@ describe('when the model cannot decide', () => {
 })
 
 describe('when a forward fails', () => {
-    it('logs an error and fails, so the sending server retries', async () => {
-        const { message } = incoming('me@example.com')
+    it.each([
+        ['me@example.com', []],
+        ['ads@example.com', ['me@example.com']],
+    ] as const)('reports the successful destinations before %s and fails for retry', async (failedTo, delivered) => {
+        const { message, forwards } = incoming(failedTo)
         const net = network(OTP)
         const { deps: d, logs } = deps(net.fetch)
-        await expect(triage(message, ENV, config(), d)).rejects.toThrow('destination address is not verified')
+        const cfg = config(TOML.replace('["main", "sms"]', '["main", "sms", "ads"]'))
+        await expect(triage(message, ENV, cfg, d)).rejects.toThrow()
 
+        expect(forwards.map(forward => forward.to)).toEqual(delivered)
         expect(net.webhooks).toEqual([])
         expect(logs).toHaveLength(1)
         expect(logs[0]![0]).toBe('error')
-        expect(logs[0]![1]).toMatchObject({ tag: 'otp', error: 'forward failed: destination address is not verified' })
+        expect(logs[0]![1]).toMatchObject({ tag: 'otp', error: 'forward_failed', forwarded: delivered, failed_to: failedTo })
+        expect(JSON.stringify(logs)).not.toContain('destination address is not verified')
     })
 })
