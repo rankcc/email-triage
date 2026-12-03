@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readVerdict, VerdictError } from '../src/verdict'
 import { config } from './fixtures'
 
-const SHOWN = 'Your sign-in code\nYour code is 482913. It expires in 10 minutes.'
+const SHOWN = { subject: 'Your sign-in code', body: 'Your code is 482913. It expires in 10 minutes.' }
 
 function answer(value: object): string {
     return JSON.stringify(value)

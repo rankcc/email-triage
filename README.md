@@ -87,6 +87,10 @@ actions = ["inbox"]
 | `context` | no | A few lines about the recipient, added to the prompt, e.g. which senders always matter |
 | `max_body_chars` | no | How much of the body the model sees, default 20000. A longer body is cut, and the prompt says so |
 
+The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's
+display name and address) and includes up to 16 attachment names of up to 128 units each.
+Extracted values must occur entirely within the subject or body as shown to the model.
+
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
 - OpenAI requests set `store: false`.

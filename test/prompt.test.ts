@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildPrompt } from '../src/prompt'
+import { readVerdict } from '../src/verdict'
 import { config, MAIL, TOML } from './fixtures'
 
 const NONCE = 'EMAIL-0000'
@@ -69,19 +70,39 @@ describe('buildPrompt', () => {
             const body = 'x'.repeat(250)
             const built = buildPrompt(config(), { ...MAIL, body }, NONCE)
             expect(built.prompt.user).toContain(`\n${'x'.repeat(200)}\n${NONCE}\nThe body was cut: the first 200 of 250 characters are shown.`)
-            expect(built.shown).toBe(`Your sign-in code\n${'x'.repeat(200)}`)
+            expect(built.shown).toEqual({ subject: MAIL.subject, body: 'x'.repeat(200) })
         })
 
         it('does not split a character made of two UTF-16 units', () => {
             const body = `${'x'.repeat(199)}😀tail`
             const built = buildPrompt(config(), { ...MAIL, body }, NONCE)
-            expect(built.shown.endsWith('x')).toBe(true)
-            expect(built.shown).not.toContain('\ud83d')
+            expect(built.shown.body.endsWith('x')).toBe(true)
+            expect(built.shown.body).not.toContain('\ud83d')
         })
     })
 
     it('shows the subject and body it sent, for checking extracted values', () => {
-        expect(buildPrompt(config(), MAIL, NONCE).shown).toBe(`${MAIL.subject}\n${MAIL.body}`)
+        expect(buildPrompt(config(), MAIL, NONCE).shown).toEqual({ subject: MAIL.subject, body: MAIL.body })
+    })
+
+    it('bounds metadata independently of the body and only accepts visible subject text', () => {
+        const long = 'x'.repeat(512) + 'outside-the-limit'
+        const attachments = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0') + 'a'.repeat(140))
+        const mail = { ...MAIL, subject: long, fromName: long, from: long, to: long, envelopeFrom: long, date: long, attachments }
+        const { prompt, shown } = buildPrompt(config(), mail, NONCE)
+        expect(prompt.user.includes('outside-the-limit')).toBe(false)
+        expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(name => name.slice(0, 128)).join(', ') + '\n')
+        expect(shown).toEqual({ subject: 'x'.repeat(512), body: MAIL.body })
+        const answer = JSON.stringify({ tag: 'otp', params: { code: 'outside-the-limit' } })
+        expect(readVerdict(answer, config(), shown).dropped).toEqual(['code'])
+    })
+
+    it('accepts a multiline value only if it occurs within one shown field', () => {
+        const { shown } = buildPrompt(config(), { ...MAIL, subject: 'ABC', body: '123\n456' }, NONCE)
+        const extract = (code: string) => readVerdict(JSON.stringify({ tag: 'otp', params: { code } }), config(), shown)
+        expect(extract('ABC\n123').dropped).toEqual(['code'])
+        expect(extract('123\n456').params).toEqual({ code: '123\n456' })
+        expect(extract('ABC').params).toEqual({ code: 'ABC' })
     })
 
     describe('the output schema', () => {

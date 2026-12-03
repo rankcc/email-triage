@@ -1,4 +1,5 @@
 import type { Config, Tag } from './config'
+import type { Built } from './prompt'
 
 export interface Verdict {
     tag: Tag
@@ -13,7 +14,7 @@ export class VerdictError extends Error {}
 
 // The model picks a tag and copies values; it never chooses where mail goes. A value it
 // made up, or was talked into by the mail, does not appear verbatim and is dropped.
-export function readVerdict(text: string, config: Config, shown: string): Verdict {
+export function readVerdict(text: string, config: Config, shown: Built['shown']): Verdict {
     let answer: unknown
     try {
         answer = JSON.parse(text)
@@ -32,8 +33,10 @@ export function readVerdict(text: string, config: Config, shown: string): Verdic
     const dropped: string[] = []
     for (const param of Object.keys(tag.params)) {
         const value = Object.hasOwn(values, param) ? values[param] : undefined
-        if (typeof value !== 'string' || value.trim() === '') continue
-        if (shown.includes(value.trim())) kept[param] = value.trim()
+        if (typeof value !== 'string') continue
+        const trimmed = value.trim()
+        if (trimmed === '') continue
+        if (shown.subject.includes(trimmed) || shown.body.includes(trimmed)) kept[param] = trimmed
         else dropped.push(param)
     }
     return { tag, params: kept, reason: typeof reason === 'string' ? reason : '', dropped }
