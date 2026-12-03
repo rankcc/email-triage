@@ -105,6 +105,15 @@ describe('buildPrompt', () => {
         expect(extract('ABC').params).toEqual({ code: 'ABC' })
     })
 
+    it('normalizes only configured fields of the chosen tag', () => {
+        const cfg = config(TOML.replace('code = "the verification code"', 'code = "the verification code", amount = { description = "amount in GBP", verbatim = false }'))
+        const { prompt, shown } = buildPrompt(cfg, { ...MAIL, body: 'Total: £25' }, NONCE)
+        expect(prompt.system).toMatch(/amount: amount in GBP.*normalize/i)
+        const result = readVerdict(JSON.stringify({ tag: 'otp', params: { amount: 'GBP 25', code: '0000' } }), cfg, shown)
+        expect(result.params).toEqual({ amount: 'GBP 25' })
+        expect(result.dropped).toEqual(['code'])
+    })
+
     describe('the output schema', () => {
         it('allows only the configured tags and every param, each null or a string', () => {
             const { schema } = buildPrompt(config(), MAIL, NONCE).prompt

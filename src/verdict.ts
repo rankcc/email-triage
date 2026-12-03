@@ -3,7 +3,7 @@ import type { Built } from './prompt'
 
 export interface Verdict {
     tag: Tag
-    // Only params of the chosen tag that appear in the mail word for word
+    // Params accepted under the chosen tag's extraction settings
     params: Record<string, string>
     reason: string
     // Params the model filled with text that is not in the mail
@@ -12,8 +12,6 @@ export interface Verdict {
 
 export class VerdictError extends Error {}
 
-// The model picks a tag and copies values; it never chooses where mail goes. A value it
-// made up, or was talked into by the mail, does not appear verbatim and is dropped.
 export function readVerdict(text: string, config: Config, shown: Built['shown']): Verdict {
     let answer: unknown
     try {
@@ -31,12 +29,12 @@ export function readVerdict(text: string, config: Config, shown: Built['shown'])
     const values = typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {}
     const kept: Record<string, string> = {}
     const dropped: string[] = []
-    for (const param of Object.keys(tag.params)) {
+    for (const [param, { verbatim }] of Object.entries(tag.params)) {
         const value = Object.hasOwn(values, param) ? values[param] : undefined
         if (typeof value !== 'string') continue
         const trimmed = value.trim()
         if (trimmed === '') continue
-        if (shown.subject.includes(trimmed) || shown.body.includes(trimmed)) kept[param] = trimmed
+        if (!verbatim || shown.subject.includes(trimmed) || shown.body.includes(trimmed)) kept[param] = trimmed
         else dropped.push(param)
     }
     return { tag, params: kept, reason: typeof reason === 'string' ? reason : '', dropped }

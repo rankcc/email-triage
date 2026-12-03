@@ -38,7 +38,7 @@ describe('readVerdict', () => {
 
     it('reads only params the answer itself holds', () => {
         const source = config().tags
-        const tag = { ...source[0]!, params: { constructor: 'a value' } }
+        const tag = { ...source[0]!, params: { constructor: { description: 'a value', verbatim: true } } }
         const verdict = readVerdict(answer({ reason: 'r', tag: 'otp', params: {} }), { ...config(), tags: [tag, ...source.slice(1)] }, SHOWN)
         expect(verdict.params).toEqual({})
         expect(verdict.dropped).toEqual([])

@@ -75,7 +75,7 @@ describe('parseConfig', () => {
 
         const otp = config.tags[0]!
         expect(otp.description).toBe('One-time codes')
-        expect(otp.params).toEqual({ code: 'the verification code' })
+        expect(otp.params).toEqual({ code: { description: 'the verification code', verbatim: true } })
         expect(otp.actions).toEqual([
             { name: 'main', type: 'forward', to: 'me@example.com' },
             {
@@ -152,6 +152,26 @@ describe('parseConfig', () => {
     })
 
     describe('tags', () => {
+        it('limits distinct nullable params across tags only for Anthropic', () => {
+            const extra = Array.from({ length: 15 }, (_, i) => `p${i} = "value"`).join(', ')
+            const permitted = edit('tag = "ad"', `tag = "ad"\nparams = { code = "shared", ${extra} }`)
+            expect(() => parseConfig(permitted)).not.toThrow()
+            const tooMany = edit('tag = "important"', 'tag = "important"\nparams = { extra = "value" }', permitted)
+            expect(failure(tooMany)).toMatch(/anthropic.*16/i)
+            expect(() => parseConfig(edit('provider = "anthropic"', 'provider = "openai"', tooMany))).not.toThrow()
+        })
+
+        it('rejects tag-specific placeholders in default webhooks handling other tags', () => {
+            const route = edit('default = "important"', 'default = "otp"')
+            expect(() => parseConfig(route)).not.toThrow()
+            const tag = edit('mode = "route"', 'mode = "tag"', route)
+            expect(failure(tag)).toMatch(/code.*tag mode/)
+            expect(() => parseConfig(edit('{code}', '{tag}', tag))).not.toThrow()
+        })
+
+        it('requires a boolean verbatim option', () => {
+            expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = "no" }'))).toMatch(/verbatim.*boolean/)
+        })
         it('requires at least one', () => {
             const source = 'mode = "tag"\ndefault = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
             expect(failure(source)).toBe('tags is required: at least one [[tags]] entry')
@@ -247,7 +267,8 @@ describe('parseConfig', () => {
         it('keeps every key of a body or header table, even one named __proto__', () => {
             const source = edit('level = "high"', 'level = "high", "__proto__" = "x"', edit('headers = { Authorization', 'headers = { "__proto__" = "y", Authorization'))
             const sms = parseConfig(source).tags[0]!.actions[1]!
-            expect(sms.type === 'webhook' && JSON.parse(JSON.stringify(sms.body))).toMatchObject({ __proto__: 'x' })
+            expect(sms.type === 'webhook' && Object.hasOwn(sms.body, '__proto__')).toBe(true)
+            expect(sms.type === 'webhook' && sms.body['__proto__']).toBe('x')
             expect(sms.type === 'webhook' && Object.keys(sms.headers)).toEqual(['__proto__', 'Authorization'])
         })
 

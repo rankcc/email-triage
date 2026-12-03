@@ -11,7 +11,7 @@ export interface Prompt {
 
 export interface Built {
     prompt: Prompt
-    // The subject and body as the model saw them: extracted values must come from here
+    // Verbatim values must appear in the subject or body as shown to the model
     shown: Pick<Mail, 'subject' | 'body'>
 }
 
@@ -33,7 +33,8 @@ export function buildPrompt(config: Config, mail: Mail, nonce: string): Built {
 function system(config: Config): string {
     const tags = config.tags
         .map((tag) => {
-            const params = Object.entries(tag.params).map(([name, description]) => `  - ${name}: ${description}\n`)
+            const params = Object.entries(tag.params).map(([name, { description, verbatim }]) =>
+                `  - ${name}: ${description}${verbatim ? '' : ' (may normalize as described)'}\n`)
             return `- ${tag.name}: ${tag.description}\n${params.length > 0 ? `  params:\n${params.join('')}` : ''}`
         })
         .join('')
@@ -49,8 +50,8 @@ function system(config: Config): string {
         'Answer with JSON:\n' +
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
-        '- params: for each param of the chosen tag, the value copied exactly as it appears in the email, character ' +
-        'for character, or null if it does not appear. Use null for params of other tags.\n'
+        '- params: copy each value exactly from the subject or body unless the chosen tag marks it for normalization. ' +
+        'Use null for missing values and for params of other tags.\n'
     )
 }
 
@@ -91,7 +92,7 @@ function auth(results: Auth | null): string {
 function schema(config: Config): JsonSchema {
     const params = new Map<string, string[]>()
     for (const tag of config.tags) {
-        for (const [name, description] of Object.entries(tag.params)) {
+        for (const [name, { description }] of Object.entries(tag.params)) {
             params.set(name, [...(params.get(name) ?? []), `For tag ${tag.name}: ${description}`])
         }
     }

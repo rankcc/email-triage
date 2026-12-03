@@ -32,7 +32,7 @@ export type Action = ForwardAction | WebhookAction
 export interface Tag {
     name: string
     description: string
-    params: Record<string, string>
+    params: Record<string, { description: string; verbatim: boolean }>
     actions: Action[]
 }
 
@@ -83,10 +83,20 @@ export function parseConfig(source: string): Config {
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
     const tags = readTags(root.tags, actions)
+    if (llm.provider === 'anthropic' && new Set(tags.flatMap(tag => Object.keys(tag.params))).size > 16) {
+        fail('anthropic supports at most 16 distinct extraction params across all tags')
+    }
 
     if (root.default === undefined) fail('default is required')
     const fallback = tags.find((tag) => tag.name === root.default)
     if (fallback === undefined) fail(`default: no tag ${JSON.stringify(root.default)}`)
+    if (mode === 'tag' && tags.length > 1) {
+        for (const action of fallback.actions) {
+            for (const [name, used] of actions.get(action.name)!.placeholders) {
+                if (Object.hasOwn(fallback.params, name)) fail(`${used}: {${name}} is unavailable on other tags in tag mode`)
+            }
+        }
+    }
 
     return { mode, default: fallback, llm, tags }
 }
@@ -204,15 +214,25 @@ function readTags(value: unknown, actions: Map<string, { action: Action; placeho
     return tags
 }
 
-function readParams(value: unknown, where: string): Record<string, string> {
-    const params: Record<string, string> = {}
+function readParams(value: unknown, where: string): Tag['params'] {
+    const params: Tag['params'] = {}
     if (value === undefined) return params
     if (!isTable(value)) fail(`${where}: params must be a table of name = "description"`)
-    for (const [name, description] of Object.entries(value)) {
+    for (const [name, spec] of Object.entries(value)) {
         if (!PARAM.test(name)) fail(`${where}: param ${JSON.stringify(name)} must match ${PARAM}`)
         if ((BUILT_INS as readonly string[]).includes(name)) fail(`${where}: param "${name}" is built in`)
+        let description: unknown = spec
+        let verbatim = true
+        if (isTable(spec)) {
+            onlyKeys(spec, ['description', 'verbatim'], `${where}.params.${name}`)
+            description = spec.description
+            if (spec.verbatim !== undefined) {
+                if (typeof spec.verbatim !== 'boolean') fail(`${where}.params.${name}.verbatim must be a boolean`)
+                verbatim = spec.verbatim
+            }
+        }
         if (typeof description !== 'string' || description.trim() === '') fail(`${where}: param "${name}" needs a description`)
-        params[name] = description
+        params[name] = { description, verbatim }
     }
     return params
 }
@@ -220,7 +240,7 @@ function readParams(value: unknown, where: string): Record<string, string> {
 function tagActions(
     value: unknown,
     tag: string,
-    params: Record<string, string>,
+    params: Tag['params'],
     actions: Map<string, { action: Action; placeholders: Placeholders }>,
     where: string,
 ): Action[] {

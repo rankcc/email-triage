@@ -21,8 +21,8 @@ each through its official SDK with structured JSON output.
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, and facts from the receiving server (recipient, envelope sender, authentication) sit
    outside them. The answer must match a JSON schema: a reason, one of your tags, and that tag's params.
-3. **Check.** The tag must be one of yours. A param is kept only if it appears word for word in the
-   subject or body the model was shown, so a value it invented, or was talked into, is dropped.
+3. **Check.** The tag must be one of yours. By default each extracted value must appear word for word
+   in the subject or body shown to the model. Individual fields can allow normalization.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
@@ -89,7 +89,6 @@ actions = ["inbox"]
 
 The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's
 display name and address) and includes up to 16 attachment names of up to 128 units each.
-Extracted values must occur entirely within the subject or body as shown to the model.
 
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
@@ -129,14 +128,18 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 |---|---|---|
 | `tag` | yes | The name the model answers with and `X-Triage` shows; matches `^[a-z][a-z0-9_-]{0,31}$` |
 | `description` | yes | What belongs here. It is all the model knows about the tag |
-| `params` | no | Values to copy out of the message: a table of `name = "description"`. Names match `^[a-z][a-z0-9_]{0,31}$` and cannot be a built-in placeholder |
+| `params` | no | Fields to extract, keyed by names matching `^[a-z][a-z0-9_]{0,31}$`. Built-in placeholder names are reserved |
 | `actions` | yes | Action names. Forwards run first, in this order; then the webhooks run together |
 
 ### Checked at startup
 
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
-- A webhook may use only placeholders that every tag running it can fill.
+- A string param description requires a verbatim match. To accept a normalized model value for one field,
+  use e.g. `params = { code = "verification code", amount = { description = "amount as GBP 25.00", verbatim = false } }`.
+- Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
+- A webhook may use only placeholders that every tag running it can fill. In tag mode, a default webhook
+  handling multiple tags can use built-in placeholders only.
 
 ## Failure
 
