@@ -139,22 +139,29 @@ function headerText(text: string): string {
 
 // RFC 2047 caps an encoded-word at 75 characters: "=?UTF-8?B?" and "?=" leave 63 for base64, or 45 bytes
 const MAX_WORD_BYTES = 45
+// RFC 5322 caps a line at 998 characters, and a Headers value cannot be folded onto more lines
+const MAX_ENCODED_REASON = 998 - 'X-Triage-Reason: '.length
 
 // Each word ends on a whole character, since a reader decodes the words one by one
 function encodedWords(chars: string[]): string {
     const encoder = new TextEncoder()
-    const words: string[] = []
+    let value = ''
     let bytes: number[] = []
+    const addWord = (): boolean => {
+        const word = encodedWord(bytes)
+        const next = value === '' ? word : `${value} ${word}`
+        if (next.length > MAX_ENCODED_REASON) return false
+        value = next
+        bytes = []
+        return true
+    }
     for (const char of chars) {
         const encoded = encoder.encode(char)
-        if (bytes.length + encoded.length > MAX_WORD_BYTES) {
-            words.push(encodedWord(bytes))
-            bytes = []
-        }
+        if (bytes.length + encoded.length > MAX_WORD_BYTES && !addWord()) return value
         bytes.push(...encoded)
     }
-    if (bytes.length > 0) words.push(encodedWord(bytes))
-    return words.join(' ')
+    if (bytes.length > 0) addWord()
+    return value
 }
 
 function encodedWord(bytes: number[]): string {

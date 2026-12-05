@@ -136,18 +136,22 @@ describe('triage in route mode', () => {
     })
 
     it('ends each encoded-word on a whole character', async () => {
-        const text = '验证码😀'.repeat(60)
+        const text = '验证码😀'.repeat(20)
         const reason = await reasonHeader(text)
         expect(reason.split(' ').length).toBeGreaterThan(1)
         // Each word must decode alone, so no character's bytes straddle two words
         for (const word of reason.split(' ')) expect(() => decodeWord(word)).not.toThrow()
-        expect(decode(reason)).toBe([...text].slice(0, 200).join(''))
+        expect(decode(reason)).toBe(text)
     })
 
-    it('stays within the 2 KB header value limit at 200 four-byte characters', async () => {
+    // Headers cannot hold a folded value, so the field stays on one line of at most 998 characters
+    it('cuts a long encoded reason at a whole word to fit one header line', async () => {
         const reason = await reasonHeader('😀'.repeat(250))
-        expect(reason.length).toBeLessThanOrEqual(2048)
-        expect(decode(reason)).toBe('😀'.repeat(200))
+        expect('X-Triage-Reason: '.length + reason.length).toBeLessThanOrEqual(998)
+        const text = decode(reason)
+        expect(text).toMatch(/^(😀)+$/u)
+        // Each word holds the same emoji run, so one more would not have fit
+        expect('X-Triage-Reason: '.length + reason.length + ` ${reason.split(' ')[0]}`.length).toBeGreaterThan(998)
     })
 
     it('encodes ASCII that a reader would take for an encoded-word', async () => {

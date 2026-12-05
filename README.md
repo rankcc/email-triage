@@ -31,7 +31,7 @@ refusal, an answer naming no tag), the message gets the default tag.
 | Header | Value |
 |---|---|
 | `X-Triage` | `<tag>; by=llm\|fallback; mode=tag\|route` |
-| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, or `triage_error`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047) |
+| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, or `triage_error`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
 
 ## Configuration
 
