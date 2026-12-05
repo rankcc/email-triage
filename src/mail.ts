@@ -28,6 +28,7 @@ const MAX_AUTH_FIELD = 8192
 const MAX_HTML_CHARS = 1_000_000
 // Skip head metadata individually: HTML permits the head to end without a closing tag.
 const HIDDEN = new Set(['style', 'script', 'title', 'template'])
+const WHITESPACE = new Set(['\t', '\n', '\f', '\r', ' '])
 // Elements that end a line when they close
 const BLOCKS = new Set(['p', 'div', 'tr', 'li', 'table', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
 
@@ -101,16 +102,22 @@ export function htmlToText(html: string): string {
         .trim()
 }
 
+// A quote opens a value only after "=", as in the HTML tokenizer; elsewhere it is a plain
+// character, and treating it as a value would hide the text up to the next quote
 function tagEnd(source: string, start: number): number {
     let quote = ''
+    let afterEquals = false
     for (let i = start; i < source.length; i++) {
         const char = source[i]!
         if (quote !== '') {
             if (char === quote) quote = ''
-        } else if (char === '"' || char === "'") {
-            quote = char
         } else if (char === '>') {
             return i
+        } else if (afterEquals) {
+            if (char === '"' || char === "'") quote = char
+            if (!WHITESPACE.has(char)) afterEquals = false
+        } else if (char === '=') {
+            afterEquals = true
         }
     }
     return -1

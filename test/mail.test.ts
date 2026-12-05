@@ -110,6 +110,15 @@ describe('htmlToText', () => {
         expect(htmlToText(html)).toBe(visible)
     })
 
+    // A quote opens an attribute value only right after "=", as in the HTML tokenizer
+    it.each([
+        ['<a href="https://x.example"">Click</a> to verify. Your code is 482913.', 'Click to verify. Your code is 482913.'],
+        ["<b class=it's>shown</b> and ' this", "shown and ' this"],
+        ['<p title = "A > B">Code</p>', 'Code'],
+    ])('takes a stray quote in %s as part of the tag', (html, visible) => {
+        expect(htmlToText(html)).toBe(visible)
+    })
+
     it('keeps the text and line structure, dropping markup, styles and comments', () => {
         const html = '<head><title>t</title></head><div>Hi&nbsp;there</div><!-- x --><p>a &amp; b<br>c &#20320; &#x597D;</p>'
         expect(htmlToText(html)).toBe('Hi there\na & b\nc 你 好')
