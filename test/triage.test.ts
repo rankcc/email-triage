@@ -239,7 +239,7 @@ describe('when the model cannot decide', () => {
         expect(forwards[0]!.headers['x-triage']).toBe('important; by=fallback; mode=route')
         expect(forwards[0]!.headers['x-triage-reason']).toBe(error)
         expect(logs[0]![0]).toBe('warn')
-        expect(logs[0]![1].error).toBe(error)
+        expect(logs[0]![1].fallback).toBe(error)
         expect(logs[0]![1].provider_status).toBe(status)
         const diagnostics = JSON.stringify({ forwards, logs })
         expect(diagnostics).not.toContain(ENV.ANTHROPIC_API_KEY)
@@ -253,7 +253,7 @@ describe('when the model cannot decide', () => {
         await triage(message, ENV, config(), d)
 
         expect(forwards[0]!.headers['x-triage-reason']).toBe('triage_error')
-        expect(logs[0]![1].error).toBe('triage_error')
+        expect(logs[0]![1].fallback).toBe('triage_error')
         expect(JSON.stringify({ forwards, logs })).not.toContain(DEFAULT_MAIL.text)
     })
 })
@@ -275,5 +275,12 @@ describe('when a forward fails', () => {
         expect(logs[0]![0]).toBe('error')
         expect(logs[0]![1]).toMatchObject({ tag: 'otp', error: 'forward_failed', forwarded: delivered, failed_to: failedTo })
         expect(JSON.stringify(logs)).not.toContain('destination address is not verified')
+    })
+
+    it('keeps the reason for a fallback next to the forward error', async () => {
+        const { message } = incoming('me@example.com')
+        const { deps: d, logs } = deps(network({ status: 401 }).fetch)
+        await expect(triage(message, ENV, config(), d)).rejects.toThrow()
+        expect(logs[0]![1]).toMatchObject({ by: 'fallback', fallback: 'provider_error', provider_status: 401, error: 'forward_failed' })
     })
 })

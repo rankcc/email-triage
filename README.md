@@ -175,8 +175,9 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
 | `dropped` | Params the model filled with text that is not in the message |
-| `error` | The fallback code, `forward_failed` for a failed delivery, or `action_failed` for another action exception |
+| `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict` or `triage_error`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
+| `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
 | `ms` | Time taken |
 
 The level is error when a forward failed, warning on a fallback or a webhook that was not sent, and

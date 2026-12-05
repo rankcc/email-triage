@@ -21,8 +21,9 @@ export interface LogEntry {
     failed_to?: string
     webhooks?: WebhookResult[]
     dropped?: string[]
-    error?: string
+    fallback?: FallbackDiagnostic['fallback']
     provider_status?: number
+    error?: 'forward_failed' | 'action_failed'
     ms: number
 }
 
@@ -45,21 +46,21 @@ export interface IncomingMail extends Forwardable {
 const MAX_HEADER_TEXT = 200
 
 interface FallbackDiagnostic {
-    error: 'provider_error' | 'invalid_verdict' | 'triage_error'
+    fallback: 'provider_error' | 'invalid_verdict' | 'triage_error'
     provider_status?: number
 }
 
 function fallbackDiagnostic(caught: unknown): FallbackDiagnostic {
-    if (caught instanceof VerdictError) return { error: 'invalid_verdict' }
+    if (caught instanceof VerdictError) return { fallback: 'invalid_verdict' }
     if (caught instanceof AnthropicAPIError || caught instanceof OpenAIAPIError) {
         const status = caught.status
         if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
-            return { error: 'provider_error', provider_status: status }
+            return { fallback: 'provider_error', provider_status: status }
         }
-        return { error: 'provider_error' }
+        return { fallback: 'provider_error' }
     }
-    if (caught instanceof ModelError) return { error: 'provider_error' }
-    return { error: 'triage_error' }
+    if (caught instanceof ModelError) return { fallback: 'provider_error' }
+    return { fallback: 'triage_error' }
 }
 
 export async function triage(message: IncomingMail, env: Record<string, unknown>, config: Config, deps: Deps): Promise<void> {
@@ -68,14 +69,14 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     // Anything that keeps the model from deciding sends the mail to the default tag
     let mail: Mail | undefined
     let verdict: Verdict | undefined
-    let fallback: FallbackDiagnostic | undefined
+    let diagnostic: FallbackDiagnostic | undefined
     try {
         mail = await readMail(message.raw, { from: message.from, to: message.to })
         const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
         const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
         verdict = readVerdict(answer, config, shown)
     } catch (caught) {
-        fallback = fallbackDiagnostic(caught)
+        diagnostic = fallbackDiagnostic(caught)
     }
 
     const tag = verdict?.tag ?? config.default
@@ -84,7 +85,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const acting = config.mode === 'route' ? tag : config.default
 
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}; mode=${config.mode}` }
-    const reason = headerText(verdict?.reason ?? fallback?.error ?? '')
+    const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
     const values: Record<string, string> = {
@@ -105,7 +106,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
         ...(verdict !== undefined && verdict.dropped.length > 0 && { dropped: verdict.dropped }),
-        ...fallback,
+        ...diagnostic,
         ms: deps.now() - started,
     })
 
@@ -120,7 +121,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         }
         throw caught
     }
-    const troubled = fallback !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
+    const troubled = diagnostic !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
     deps.log(troubled ? 'warn' : 'info', entry(outcome))
 }
 
