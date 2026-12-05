@@ -21,6 +21,8 @@ export interface LogEntry {
     failed_to?: string
     webhooks?: WebhookResult[]
     dropped?: string[]
+    // Triage fields the mail arrived with, which the forwarded copy keeps next to ours
+    forged_headers?: string[]
     fallback?: FallbackDiagnostic['fallback']
     provider_status?: number
     error?: 'forward_failed' | 'action_failed'
@@ -40,10 +42,12 @@ export interface IncomingMail extends Forwardable {
     // Envelope addresses
     from: string
     to: string
+    headers: Headers
     raw: ReadableStream<Uint8Array>
 }
 
 const MAX_HEADER_TEXT = 200
+const TRIAGE_HEADERS = ['x-triage', 'x-triage-reason']
 
 interface FallbackDiagnostic {
     fallback: 'provider_error' | 'invalid_verdict' | 'triage_error'
@@ -84,6 +88,8 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     // Tag mode labels mail and handles all of it the default way, to watch the model first
     const acting = config.mode === 'route' ? tag : config.default
 
+    // forward() adds fields but cannot remove the sender's, so a forged copy can only be reported
+    const forged = TRIAGE_HEADERS.filter((name) => message.headers.has(name))
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}; mode=${config.mode}` }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
@@ -106,6 +112,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
         ...(verdict !== undefined && verdict.dropped.length > 0 && { dropped: verdict.dropped }),
+        ...(forged.length > 0 && { forged_headers: forged }),
         ...diagnostic,
         ms: deps.now() - started,
     })
@@ -121,7 +128,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         }
         throw caught
     }
-    const troubled = diagnostic !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
+    const troubled = diagnostic !== undefined || forged.length > 0 || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
     deps.log(troubled ? 'warn' : 'info', entry(outcome))
 }
 
