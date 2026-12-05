@@ -97,7 +97,7 @@ describe('htmlToText', () => {
         expect(htmlToText(head + '<p>Receipt</p>')).toBe('Receipt')
     })
     it('preserves offsets around Unicode text and mixed-case hidden tags', () => {
-        expect(htmlToText('İstanbul<STYLE>.secret{}İ</sTyLe><P>Code</P>')).toBe('İstanbulCode')
+        expect(htmlToText('İstanbul<STYLE>.secret{}İ</sTyLe><B>Code</B>')).toBe('İstanbulCode')
         expect(htmlToText('<style>x</stylesheet>hidden</STYLE>visible')).toBe('visible')
     })
 
@@ -122,6 +122,24 @@ describe('htmlToText', () => {
     it('keeps the text and line structure, dropping markup, styles and comments', () => {
         const html = '<head><title>t</title></head><div>Hi&nbsp;there</div><!-- x --><p>a &amp; b<br>c &#20320; &#x597D;</p>'
         expect(htmlToText(html)).toBe('Hi there\na & b\nc 你 好')
+    })
+
+    it.each([
+        ['table cells', '<table><tr><td>Your code</td><td>482913</td></tr><tr><th>Total</th><td>£25.00</td></tr></table>', 'Your code 482913\nTotal £25.00'],
+        ['block starts', 'Hello<div>World</div>after', 'Hello\nWorld\nafter'],
+        ['rules and lists', 'b<hr>c<ul><li>one</li><li>two</li></ul>after', 'b\nc\none\ntwo\nafter'],
+        ['source line breaks', '<p>Line one\r\n   continues</p>\r\n\r\n\r\n\r\n<p>two</p>', 'Line one continues\ntwo'],
+        ['line breaks in <pre>', '<pre>line 1\r\nline 2</pre>after', 'line 1\nline 2\nafter'],
+        ['repeated <br>', 'a<br><br>b<br><br><br><br>c', 'a\n\nb\n\nc'],
+    ])('lays out %s as a browser would', (_, html, visible) => {
+        expect(htmlToText(html)).toBe(visible)
+    })
+
+    // Browsers end the head at the first element that does not belong there and show it in the
+    // body, so the reader sees this text too
+    it('keeps text that a browser moves out of the head', () => {
+        const html = '<html><head><p>Shown by browsers</p><title>t</title></head><body><p>Receipt</p></body></html>'
+        expect(htmlToText(html)).toBe('Shown by browsers\nReceipt')
     })
 
     it('leaves unknown entities as they are', () => {

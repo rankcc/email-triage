@@ -29,8 +29,14 @@ const MAX_HTML_CHARS = 1_000_000
 // Skip head metadata individually: HTML permits the head to end without a closing tag.
 const HIDDEN = new Set(['style', 'script', 'title', 'template'])
 const WHITESPACE = new Set(['\t', '\n', '\f', '\r', ' '])
-// Elements that end a line when they close
-const BLOCKS = new Set(['p', 'div', 'tr', 'li', 'table', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+// Elements a browser starts on a new line and ends a line after
+const BLOCKS = new Set([
+    'address', 'article', 'aside', 'blockquote', 'center', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'form',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section',
+    'table', 'tbody', 'tfoot', 'thead', 'tr', 'ul',
+])
+// Cells sit side by side, so the text of one would run into the next
+const CELLS = new Set(['td', 'th'])
 
 export async function readMail(raw: ReadableStream<Uint8Array> | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
@@ -58,14 +64,29 @@ export function htmlToText(html: string): string {
     const source = html.slice(0, MAX_HTML_CHARS)
     const tagName = /<\/?([a-z][a-z0-9]*)(?=[\t\n\f\r />])/iy
     let text = ''
+    // Adjacent block edges, like </p><p>, make one line break, not one each
+    let lineEnded = true
+    let pre = 0
+    const show = (html: string) => {
+        const decoded = decodeHTML(html)
+        // Outside <pre> a browser shows any run of whitespace, line breaks too, as one space
+        const chunk = pre > 0 ? decoded.replaceAll(/\r\n?/g, '\n') : decoded.replaceAll(/[\t\n\f\r ]+/g, ' ')
+        text += chunk
+        const shown = chunk.trimEnd()
+        if (shown !== '') lineEnded = chunk.slice(shown.length).includes('\n')
+    }
+    const endLine = () => {
+        if (!lineEnded) text += '\n'
+        lineEnded = true
+    }
     let i = 0
     while (i < source.length) {
         const lt = source.indexOf('<', i)
         if (lt === -1) {
-            text += decodeHTML(source.slice(i))
+            show(source.slice(i))
             break
         }
-        text += decodeHTML(source.slice(i, lt))
+        show(source.slice(i, lt))
         if (source.startsWith('<!--', lt)) {
             const end = source.indexOf('-->', lt + 4)
             if (end === -1) break
@@ -74,7 +95,7 @@ export function htmlToText(html: string): string {
         }
         // A < that does not start a tag, as in "5 < 6", is text
         if (!/[a-z/!?]/i.test(source[lt + 1] ?? '')) {
-            text += '<'
+            show('<')
             i = lt + 1
             continue
         }
@@ -91,12 +112,18 @@ export function htmlToText(html: string): string {
             const end = tagEnd(source, close.lastIndex)
             if (end === -1) break
             i = end + 1
-        } else if (name === 'br' || (closing && BLOCKS.has(name))) {
+        } else if (name === 'br') {
             text += '\n'
+            lineEnded = true
+        } else if (BLOCKS.has(name)) {
+            endLine()
+            if (name === 'pre') pre = Math.max(0, pre + (closing ? -1 : 1))
+        } else if (CELLS.has(name)) {
+            text += ' '
         }
     }
     return text
-        .replaceAll(/[ \t\u00a0]+/g, ' ')
+        .replaceAll(/[ \t\f\u00a0]+/g, ' ')
         .replaceAll(/ ?\n ?/g, '\n')
         .replaceAll(/\n{3,}/g, '\n\n')
         .trim()
