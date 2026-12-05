@@ -39,10 +39,11 @@ function fakeFetch(respond: (request: Request) => Response = () => new Response(
 }
 
 describe('runActions', () => {
-    it('forwards to each address once, in order, carrying the triage headers', async () => {
+    it('forwards to each address once, in any case, in order, carrying the triage headers', async () => {
         const { message, forwards } = fakeMessage()
         const { fetch } = fakeFetch()
-        const outcome = await runActions([MAIN, COPY, { ...COPY, name: 'again' }], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+        const again: Action = { name: 'again', type: 'forward', to: 'Archive@EXAMPLE.com' }
+        const outcome = await runActions([MAIN, COPY, again], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
 
         expect(forwards).toEqual([
             { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm' } },
