@@ -60,6 +60,13 @@ describe('the anthropic model', () => {
         await expect(createModel(LLM, ENV, fetch).generate(PROMPT)).rejects.toThrow(new ModelError(error))
     })
 
+    it('reads only the answer of the model that took over after a decline', async () => {
+        const handover = { type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-opus-5' }, trigger: { type: 'refusal', category: 'cyber' } }
+        const content = [{ type: 'text', text: '{"reason":"cut sh' }, handover, { type: 'text', text: '{"tag":' }, { type: 'text', text: '"otp"}' }]
+        const { fetch } = fakeFetch(message({ content }))
+        expect(await createModel(LLM, ENV, fetch).generate(PROMPT)).toBe('{"tag":"otp"}')
+    })
+
     it('fails on an answer without text', async () => {
         const { fetch } = fakeFetch(message({ content: [] }))
         await expect(createModel(LLM, ENV, fetch).generate(PROMPT)).rejects.toThrow(new ModelError('the model answered without text'))

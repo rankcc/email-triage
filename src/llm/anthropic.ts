@@ -23,7 +23,9 @@ export function anthropic(llm: LlmConfig, { apiKey, fetch }: Transport): Model {
             if (response.stop_reason === 'refusal') throw new ModelError('the model declined: refusal')
             if (response.stop_reason !== 'end_turn') throw new ModelError(`the model stopped early: ${response.stop_reason}`)
 
-            const text = response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
+            // Text before a fallback block is the declining model's, cut off mid-answer
+            const answer = response.content.slice(response.content.findLastIndex((block) => block.type === 'fallback') + 1)
+            const text = answer.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
             if (text === '') throw new ModelError('the model answered without text')
             return text
         },
