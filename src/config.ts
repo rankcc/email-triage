@@ -55,6 +55,8 @@ const PARAM = /^[a-z][a-z0-9_]{0,31}$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
 export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
+// HTTP's token characters (RFC 9110); fetch rejects any other name on every run
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
 const EFFORTS: Record<Provider, readonly string[]> = {
     anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -170,14 +172,18 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 function readWebhook(name: string, entry: Table, where: string, placeholders: Placeholders): WebhookAction {
     if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
     noPlaceholders(entry.url, `${where}.url`)
-    // A url made of environment references is checked when the webhook runs
-    if (!entry.url.includes('${') && !isHttps(entry.url)) fail(`${where}.url must be an https URL`)
+    // A url that starts with an environment reference gets its scheme, and its check, when the webhook runs
+    if (!/^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(entry.url) && !isHttps(entry.url.replaceAll(ENV_REF, 'x'))) {
+        fail(`${where}.url must be an https URL`)
+    }
 
     const headers: [string, string][] = []
     if (entry.headers !== undefined) {
         if (!isTable(entry.headers)) fail(`${where}.headers must be a table`)
         for (const [header, text] of Object.entries(entry.headers)) {
+            if (!HEADER_NAME.test(header)) fail(`${where}.headers: ${JSON.stringify(header)} is not a valid header name`)
             if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
+            if (/[\r\n\0]/.test(text)) fail(`${where}.headers.${header} must be one line`)
             noPlaceholders(text, `${where}.headers.${header}`)
             headers.push([header, text])
         }

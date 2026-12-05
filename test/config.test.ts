@@ -231,6 +231,19 @@ describe('parseConfig', () => {
             expect(parseConfig(source).tags[0]!.actions[1]).toMatchObject({ url: '${NOTIFY_URL}' })
         })
 
+        it('checks a written scheme even when the rest of the url comes from the environment', () => {
+            const http = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "http://notify.example.com/${TOKEN}"')
+            expect(failure(http)).toBe('actions.sms.url must be an https URL')
+            const https = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify.example.com/${TOKEN}"')
+            expect(() => parseConfig(https)).not.toThrow()
+        })
+
+        it('requires header names and values that HTTP can carry', () => {
+            const header = 'headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }'
+            expect(failure(edit(header, 'headers = { "X Token" = "x" }'))).toBe('actions.sms.headers: "X Token" is not a valid header name')
+            expect(failure(edit(header, 'headers = { "X-Note" = "line one\\nline two" }'))).toBe('actions.sms.headers.X-Note must be one line')
+        })
+
         it('keeps mail content out of the url and headers', () => {
             const url = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify.example.com/{subject}"')
             expect(failure(url)).toBe('actions.sms.url: placeholders such as {subject} are only allowed in body')

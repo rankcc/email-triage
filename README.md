@@ -114,7 +114,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 
 | Key | Required | Meaning |
 |---|---|---|
-| `url` | yes | An https URL. May use `${VAR}` |
+| `url` | yes | An https URL. May use `${VAR}`; a url that starts with one is checked for https when the webhook runs |
 | `headers` | no | A table of header values, which may use `${VAR}` |
 | `body` | yes | A table posted as JSON. Its strings may use placeholders |
 
