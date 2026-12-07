@@ -1,5 +1,5 @@
 import { decodeHTML } from 'entities'
-import PostalMime, { type Address, type Header } from 'postal-mime'
+import PostalMime, { type Address, addressParser, decodeWords, type Header } from 'postal-mime'
 
 // Results of the receiving server's checks, as Cloudflare recorded them
 export interface Auth {
@@ -58,6 +58,13 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
 export function senderDomain(address: string): string {
     const at = address.lastIndexOf('@')
     return at === -1 ? '' : address.slice(at + 1).toLowerCase()
+}
+
+export function readHeaderMetadata(headers: Headers): Pick<Mail, 'from' | 'subject'> {
+    return {
+        from: addressParser(headers.get('from') ?? '', { flatten: true })[0]?.address ?? '',
+        subject: decodeWords(headers.get('subject') ?? ''),
+    }
 }
 
 // Advance past each tag once so even unclosed markup takes linear time.

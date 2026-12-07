@@ -4,7 +4,7 @@ import { mimePreview } from './mime-preview'
 import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
-import { type Mail, readMail, senderDomain } from './mail'
+import { type Mail, readHeaderMetadata, readMail, senderDomain } from './mail'
 import { buildPrompt } from './prompt'
 import { readVerdict, type Verdict, VerdictError } from './verdict'
 
@@ -99,11 +99,12 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
+    const { from, subject } = mail ?? readHeaderMetadata(message.headers)
     const values: Record<string, string> = {
         tag: tag.name,
-        from: mail?.from ?? '',
-        sender_domain: senderDomain(mail?.from ?? ''),
-        subject: mail?.subject ?? '',
+        from,
+        sender_domain: senderDomain(from),
+        subject,
         to: message.to,
         // A tag's params mean nothing to another tag's actions
         ...(verdict !== undefined && acting === verdict.tag ? verdict.params : {}),

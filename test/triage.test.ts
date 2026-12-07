@@ -310,6 +310,18 @@ describe('when the model cannot decide', () => {
         expect(logs[0]![1].fallback).toBe('triage_error')
         expect(JSON.stringify({ forwards, logs })).not.toContain(DEFAULT_MAIL.text)
     })
+
+    it('recovers the From and decoded Subject for default webhooks after a body read fails', async () => {
+        const { message, forwards } = incoming()
+        message.headers = new Headers({ From: 'Example <sender@Example.org>', Subject: '=?UTF-8?Q?caf=C3=A9?=' })
+        message.raw = new ReadableStream({ start(controller) { controller.error(new Error('read failed')) } })
+        const cfg = config(TOML.replace('{code} {sender_domain}', '{from} {sender_domain} {subject}')
+            .replace('actions = ["main"]', 'actions = ["main", "sms"]'))
+        const net = network(OTP)
+        await triage(message, ENV, cfg, deps(net.fetch).deps)
+        expect(net.webhooks[0]?.body).toMatchObject({ title: 'sender@Example.org example.org café' })
+        expect(forwards).toHaveLength(1)
+    })
 })
 
 describe('when a forward fails', () => {

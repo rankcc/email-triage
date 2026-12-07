@@ -1,7 +1,6 @@
-import { addressParser, decodeWords } from 'postal-mime'
 import { postWebhook } from './actions'
 import { parseConfig, type WebhookAction } from './config'
-import { senderDomain } from './mail'
+import { readHeaderMetadata, senderDomain } from './mail'
 import { triage } from './triage'
 
 const METHODS = { info: 'log', warn: 'warn', error: 'error' } as const
@@ -29,8 +28,8 @@ async function handleUnforwardable(message: ForwardableEmailMessage, env: Record
         console.error({ message: 'unforwardable' })
         throw new Error('unforwardable')
     }
-    const from = addressParser(message.headers.get('from') ?? '', { flatten: true })[0]?.address ?? ''
-    const values = { from, sender_domain: senderDomain(from), subject: decodeWords(message.headers.get('subject') ?? ''), to: message.to }
+    const { from, subject } = readHeaderMetadata(message.headers)
+    const values = { from, sender_domain: senderDomain(from), subject, to: message.to }
     const result = await postWebhook(hook, { values, env, fetch })
     const entry = { message: 'unforwardable', webhooks: [result] }
     if (result.status !== 'sent') {
