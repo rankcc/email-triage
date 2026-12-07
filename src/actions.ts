@@ -38,17 +38,19 @@ const WEBHOOK_TIMEOUT_MS = 10_000
 // a retry would forward the mail again.
 export async function runActions(actions: Action[], context: ActionContext): Promise<Outcome> {
     const forwarded: string[] = []
-    // Mail providers ignore case in addresses, so Me@ and me@ are one mailbox
     const sent = new Set<string>()
     for (const action of actions) {
-        if (action.type !== 'forward' || sent.has(action.to.toLowerCase())) continue
+        if (action.type !== 'forward') continue
+        const at = action.to.lastIndexOf('@')
+        const key = action.to.slice(0, at) + action.to.slice(at).toLowerCase()
+        if (sent.has(key)) continue
         try {
             await context.message.forward(action.to, new Headers(context.headers))
         } catch {
             throw new ForwardError(forwarded, action.to)
         }
         forwarded.push(action.to)
-        sent.add(action.to.toLowerCase())
+        sent.add(key)
     }
 
     const webhooks = await Promise.all(

@@ -39,17 +39,19 @@ function fakeFetch(respond: (request: Request) => Response = () => new Response(
 }
 
 describe('runActions', () => {
-    it('forwards to each address once, in any case, in order, carrying the triage headers', async () => {
+    it('deduplicates domains case-insensitively while preserving local parts and order', async () => {
         const { message, forwards } = fakeMessage()
         const { fetch } = fakeFetch()
-        const again: Action = { name: 'again', type: 'forward', to: 'Archive@EXAMPLE.com' }
-        const outcome = await runActions([MAIN, COPY, again], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+        const again: Action = { name: 'again', type: 'forward', to: 'archive@EXAMPLE.com' }
+        const other: Action = { name: 'other', type: 'forward', to: 'Archive@EXAMPLE.com' }
+        const outcome = await runActions([MAIN, COPY, again, other], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
 
         expect(forwards).toEqual([
             { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm' } },
             { to: 'archive@example.com', headers: { 'x-triage': 'otp; by=llm' } },
+            { to: 'Archive@EXAMPLE.com', headers: { 'x-triage': 'otp; by=llm' } },
         ])
-        expect(outcome).toEqual({ forwarded: ['me@example.com', 'archive@example.com'], webhooks: [] })
+        expect(outcome).toEqual({ forwarded: ['me@example.com', 'archive@example.com', 'Archive@EXAMPLE.com'], webhooks: [] })
     })
 
     it('lets a failed forward fail the run, before any webhook', async () => {
