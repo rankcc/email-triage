@@ -14,6 +14,7 @@ function incoming(fail?: string) {
         to: 'me@example.net',
         headers: new Headers(),
         raw: stream(mime()),
+        rawSize: new TextEncoder().encode(mime()).length,
         async forward(to: string, headers?: Headers) {
             if (to === fail) throw new Error('destination address is not verified')
             forwards.push({ to, headers: Object.fromEntries(headers ?? []) })
@@ -61,6 +62,26 @@ function deps(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<R
 const OTP = { reason: 'A sign-in code from GitHub.', tag: 'otp', params: { code: '482913' } }
 
 describe('triage in route mode', () => {
+    it('classifies the body after a large attachment and forwards the original message once', async () => {
+        const { message, forwards } = incoming()
+        const raw = [
+            'Content-Type: multipart/mixed; boundary=parts', '', '--parts',
+            'Content-Type: text/plain', 'Content-Disposition: attachment; filename="notes.txt"', '',
+            'attached text '.repeat(90_000), '--parts',
+            'Content-Type: multipart/alternative; boundary=alt', '', '--alt',
+            'Content-Type: text/plain', '', 'Your code is 482913.', '--alt',
+            'Content-Type: text/html', '', '<b>HTML alternative</b>', '--alt--', '--parts--',
+        ].join('\r\n')
+        message.raw = stream(raw)
+        message.rawSize = raw.length
+        const net = network(OTP)
+        await triage(message, ENV, config(), deps(net.fetch).deps)
+        expect(net.prompts[0]).toContain('Your code is 482913.')
+        expect(net.prompts[0]).toContain('notes.txt')
+        expect(net.prompts[0]).not.toMatch(/attached text|HTML alternative/)
+        expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 ' })
+        expect(forwards).toHaveLength(1)
+    })
     it('delivers verbatim text as displayed in an HTML-only receipt', async () => {
         const { message } = incoming()
         message.raw = stream(mime({ html: '<head><title>Receipt</title><body><p>Caf&eacute; &pound;25</p>' }))

@@ -17,6 +17,7 @@ export interface Mail {
     subject: string
     date: string
     body: string
+    bodyTruncated?: boolean
     attachments: string[]
     auth: Auth | null
 }
@@ -38,7 +39,7 @@ const BLOCKS = new Set([
 // Cells sit side by side, so the text of one would run into the next
 const CELLS = new Set(['td', 'th'])
 
-export async function readMail(raw: ReadableStream<Uint8Array> | string, envelope: { from: string; to: string }): Promise<Mail> {
+export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
     const from = mailbox(email.from)
     return {

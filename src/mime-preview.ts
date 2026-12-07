@@ -1,0 +1,134 @@
+// Keep the MIME structure so PostalMime still handles transfer encodings, charsets,
+// filenames and multipart/alternative. Its input must fit in memory even when a
+// file part (or a single unterminated line) fills most of the original message.
+const MAX_STRUCTURE = 128 * 1024
+const MAX_PARTS = 256
+const MAX_TEXT_BYTES = 512 * 1024
+const CRLF = new Uint8Array([13, 10])
+const decoder = new TextDecoder()
+
+type Part = 'headers' | 'plain' | 'html' | 'skip'
+
+function partHeaders(bytes: Uint8Array) {
+    const headers = decoder.decode(bytes).replace(/\r?\n[ \t]+/g, ' ')
+    const type = /^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? 'text/plain'
+    const disposition = /^content-disposition:[ \t]*([^;\s]+)/im.exec(headers)?.[1]?.toLowerCase()
+    const media = type.split(';', 1)[0]!.trim().toLowerCase()
+    if (disposition === 'attachment') return { part: 'skip' as const }
+    if (media.startsWith('multipart/')) {
+        // Consume quoted parameter values whole, including embedded semicolons.
+        const params = /;\s*([^;=\s]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\s]+))/g
+        for (const [, name, quoted, token] of type.matchAll(params)) {
+            if (name!.toLowerCase() !== 'boundary') continue
+            const boundary = quoted?.replace(/\\(.)/g, '$1') ?? token!
+            if (boundary.length > 0 && boundary.length <= 70 && /^[\x20-\x7e]+$/.test(boundary)) {
+                return { part: 'skip' as const, delimiter: '--' + boundary }
+            }
+        }
+        throw new Error('Invalid multipart boundary')
+    }
+    const part: Part = media === 'text/plain' ? 'plain' : media === 'text/html' ? 'html' : 'skip'
+    return { part }
+}
+
+export async function mimePreview(raw: ReadableStream<Uint8Array>, maxBodyChars: number) {
+    // Allow for transfer encoding and HTML markup, and reserve text and HTML
+    // separately so an HTML alternative cannot crowd out later plain text.
+    const plain = Math.min(MAX_TEXT_BYTES, Math.max(4096, maxBodyChars * 12))
+    const html = Math.min(MAX_TEXT_BYTES, Math.max(65_536, plain * 4))
+    const remaining = { plain, html }
+    const output = new Uint8Array(MAX_STRUCTURE + plain + html)
+    const line = new Uint8Array(Math.max(MAX_STRUCTURE, plain, html))
+    const boundaries: string[] = []
+    let part: Part = 'headers'
+    let parts = 1
+    let written = 0
+    let structure = 0
+    let headerStart = 0
+    let truncated = false
+
+    function writeStructure(bytes: Uint8Array) {
+        structure += bytes.length
+        if (structure > MAX_STRUCTURE) throw new Error('MIME structure exceeds preview budget')
+        output.set(bytes, written)
+        written += bytes.length
+    }
+
+    function finishLine(bytes: Uint8Array, length: number) {
+        if (boundaries.length && bytes[0] === 45 && bytes[1] === 45 && bytes.length === length) {
+            const delimiter = decoder.decode(bytes).trimEnd()
+            const index = boundaries.findLastIndex(b => delimiter === b || delimiter === b + '--')
+            if (index >= 0) {
+                writeStructure(bytes)
+                const closing = delimiter !== boundaries[index]
+                boundaries.length = index + (closing ? 0 : 1)
+                if (!closing && ++parts > MAX_PARTS) throw new Error('Too many MIME parts')
+                part = closing ? 'skip' : 'headers'
+                headerStart = written
+                return
+            }
+        }
+        if (part === 'headers') {
+            if (length !== bytes.length) throw new Error('MIME header exceeds preview budget')
+            writeStructure(bytes)
+            if ((length === 1 && bytes[0] === 10) || (length === 2 && bytes[0] === 13 && bytes[1] === 10)) {
+                const parsed = partHeaders(output.subarray(headerStart, written))
+                part = parsed.part
+                if (parsed.delimiter) boundaries.push(parsed.delimiter)
+            }
+        } else if (part !== 'skip') {
+            const count = Math.min(length, remaining[part])
+            output.set(bytes.subarray(0, count), written)
+            remaining[part] -= count
+            written += count
+            if (count < length) {
+                // A boundary must start a fresh line even if the retained prefix
+                // ended in the middle of a long text line.
+                if (count && output[written - 1] !== 10) writeStructure(CRLF)
+                truncated = true
+            }
+        }
+    }
+
+    let length = 0
+    let kept = 0
+    function consume(chunk: Uint8Array) {
+        let start = 0
+        while (start < chunk.length) {
+            // Base64 file data contains no dashes. Scan past entire chunks without
+            // copying each encoded line into the line buffer.
+            if (part === 'skip' && (!kept || line[0] !== 45)) {
+                let dash = chunk.indexOf(45, start)
+                while (dash >= 0 && (dash === start ? length !== 0 : chunk[dash - 1] !== 10)) {
+                    const lf = chunk.indexOf(10, dash)
+                    dash = lf < 0 ? -1 : chunk.indexOf(45, lf + 1)
+                }
+                if (dash < 0) {
+                    kept = 0
+                    length = chunk[chunk.length - 1] === 10 ? 0 : 1
+                    break
+                }
+                start = dash
+                length = 0
+                kept = 0
+            }
+            const lf = chunk.indexOf(10, start)
+            const end = lf < 0 ? chunk.length : lf + 1
+            // A discarded part only needs enough lookahead to recognize a delimiter.
+            const limit = part === 'headers' ? MAX_STRUCTURE : Math.max(1024, part === 'skip' ? 0 : remaining[part])
+            const count = Math.min(end - start, limit - kept)
+            if (count > 0) line.set(chunk.subarray(start, start + count), kept)
+            kept += count
+            length += end - start
+            if (lf >= 0) {
+                finishLine(line.subarray(0, kept), length)
+                kept = 0
+                length = 0
+            }
+            start = end
+        }
+    }
+    for await (const chunk of raw) consume(chunk)
+    if (length) finishLine(line.subarray(0, kept), length)
+    return { bytes: output.subarray(0, written), truncated }
+}

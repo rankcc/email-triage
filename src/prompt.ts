@@ -76,7 +76,9 @@ function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): str
         body,
         nonce,
     ]
-    if (body.length < mail.body.length) {
+    if (mail.bodyTruncated) {
+        lines.push('Some text was cut to fit the message preview.')
+    } else if (body.length < mail.body.length) {
         lines.push(`The body was cut: the first ${body.length} of ${mail.body.length} characters are shown.`)
     }
     return lines.join('\n')
