@@ -205,7 +205,24 @@ describe('triage in tag mode', () => {
 })
 
 describe('when the model cannot decide', () => {
-    it.each(['anthropic', 'openai'] as const)('retries a stalled %s response body and then forwards', async (provider) => {
+    it('forwards by the Anthropic deadline even during a long retry delay', async () => {
+        const { message, forwards } = incoming()
+        const fetch = vi.fn(async () => new Response(null, { status: 429, headers: { 'Retry-After': '300' } }))
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            const delivery = triage(message, ENV, config(), deps(fetch).deps)
+            await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+            await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+            expect(forwards).toHaveLength(1)
+            await delivery
+            expect(forwards[0]!.headers['x-triage-reason']).toBe('provider_error')
+            expect(fetch).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it.each(['anthropic', 'openai'] as const)('forwards after a stalled %s response exhausts its time budget', async (provider) => {
         const { message, forwards } = incoming()
         const attempts: AbortSignal[] = []
         const { deps: d } = deps(async (_, init) => {
@@ -226,11 +243,15 @@ describe('when the model cannot decide', () => {
             await vi.waitFor(() => expect(attempts).toHaveLength(1))
             await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
             expect(attempts[0]!.aborted).toBe(true)
-            await vi.advanceTimersByTimeAsync(2_000)
-            expect(attempts).toHaveLength(2)
-            await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+            if (provider === 'openai') {
+                await vi.advanceTimersByTimeAsync(2_000)
+                expect(attempts).toHaveLength(2)
+                await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+                expect(attempts[1]!.aborted).toBe(true)
+            } else {
+                expect(attempts).toHaveLength(1)
+            }
             await delivery
-            expect(attempts[1]!.aborted).toBe(true)
             expect(forwards[0]!.headers['x-triage-reason']).toBe('provider_error')
         } finally {
             vi.useRealTimers()

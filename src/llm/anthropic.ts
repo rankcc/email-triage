@@ -8,6 +8,9 @@ export function anthropic(llm: LlmConfig, { apiKey, fetch }: Transport): Model {
     const client = new Anthropic({ apiKey, fetch, timeout: TIMEOUT_MS, maxRetries: MAX_RETRIES })
     return {
         async generate(prompt) {
+            // The SDK's per-attempt timer does not include a Retry-After delay.
+            const deadline = new AbortController()
+            const timer = setTimeout(() => deadline.abort(), TIMEOUT_MS)
             const response = await client.beta.messages.create({
                 model: llm.model,
                 max_tokens: MAX_TOKENS,
@@ -19,7 +22,7 @@ export function anthropic(llm: LlmConfig, { apiKey, fetch }: Transport): Model {
                 // fallback the request just runs alone
                 betas: ['server-side-fallback-2026-07-01'],
                 fallbacks: 'default',
-            })
+            }, { signal: deadline.signal }).finally(() => clearTimeout(timer))
             if (response.stop_reason === 'refusal') throw new ModelError('the model declined: refusal')
             if (response.stop_reason !== 'end_turn') throw new ModelError(`the model stopped early: ${response.stop_reason}`)
 

@@ -98,7 +98,7 @@ display name and address) and includes up to 16 attachment names of up to 128 un
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
 - OpenAI requests set `store: false`.
-- Each request attempt has 60 seconds to receive the headers and read the body. A timed-out attempt is retried once.
+- Anthropic has 60 seconds in total, including any retry delay. OpenAI has 60 seconds per attempt and retries a timed-out attempt once.
 
 ### `[actions.<name>]`
 
