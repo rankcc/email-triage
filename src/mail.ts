@@ -72,20 +72,36 @@ export function htmlToText(html: string): string {
     const source = html.slice(0, MAX_HTML_CHARS)
     const tagName = /<\/?([a-z][a-z0-9]*)(?=[\t\n\f\r />])/iy
     let text = ''
-    // Adjacent block edges, like </p><p>, make one line break, not one each
-    let lineEnded = true
     let pre = 0
-    const show = (html: string) => {
-        const decoded = decodeHTML(html)
-        // Outside <pre> a browser shows any run of whitespace, line breaks too, as one space
-        const chunk = pre > 0 ? decoded.replaceAll(/\r\n?/g, '\n') : decoded.replaceAll(/[\t\n\f\r ]+/g, ' ')
+    let space = false
+    let breaks = 0
+    let endsWithBreak = false
+    // Delay layout whitespace until there is text on both sides of it. This
+    // leaves literal whitespace inside <pre> out of trimming and collapsing.
+    const write = (chunk: string) => {
+        if (text !== '' && breaks) text += '\n'.repeat(breaks)
+        else if (text !== '' && space && !endsWithBreak) text += ' '
         text += chunk
-        const shown = chunk.trimEnd()
-        if (shown !== '') lineEnded = chunk.slice(shown.length).includes('\n')
+        endsWithBreak = chunk.endsWith('\n')
+        space = false
+        breaks = 0
+    }
+    const show = (html: string) => {
+        if (!html) return
+        const decoded = decodeHTML(html)
+        if (pre > 0) {
+            write(decoded.replaceAll(/\r\n?/g, '\n'))
+            return
+        }
+        const chunk = decoded.replaceAll(/[\t\n\f\r \u00a0]+/g, ' ')
+        if (chunk.startsWith(' ')) space = true
+        const content = chunk.replace(/^ | $/g, '')
+        if (content) write(content)
+        if (chunk.endsWith(' ')) space = true
     }
     const endLine = () => {
-        if (!lineEnded) text += '\n'
-        lineEnded = true
+        if (!endsWithBreak) breaks = Math.max(1, breaks)
+        space = false
     }
     let i = 0
     while (i < source.length) {
@@ -121,20 +137,17 @@ export function htmlToText(html: string): string {
             if (end === -1) break
             i = end + 1
         } else if (name === 'br') {
-            text += '\n'
-            lineEnded = true
+            if (pre > 0) write('\n')
+            else breaks = Math.min(2, breaks + 1)
         } else if (BLOCKS.has(name)) {
             endLine()
             if (name === 'pre') pre = Math.max(0, pre + (closing ? -1 : 1))
         } else if (CELLS.has(name)) {
-            text += ' '
+            if (pre > 0) write(' ')
+            else space = true
         }
     }
     return text
-        .replaceAll(/[ \t\f\u00a0]+/g, ' ')
-        .replaceAll(/ ?\n ?/g, '\n')
-        .replaceAll(/\n{3,}/g, '\n\n')
-        .trim()
 }
 
 // A quote opens a value only after "=", as in the HTML tokenizer; elsewhere it is a plain

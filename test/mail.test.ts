@@ -130,6 +130,8 @@ describe('htmlToText', () => {
         ['rules and lists', 'b<hr>c<ul><li>one</li><li>two</li></ul>after', 'b\nc\none\ntwo\nafter'],
         ['source line breaks', '<p>Line one\r\n   continues</p>\r\n\r\n\r\n\r\n<p>two</p>', 'Line one continues\ntwo'],
         ['line breaks in <pre>', '<pre>line 1\r\nline 2</pre>after', 'line 1\nline 2\nafter'],
+        ['preformatted whitespace', '<p>A   B</p><pre>  AB  <b>12</b>\tX\n\n\n Y  </pre><p>C   D</p>', 'A B\n  AB  12\tX\n\n\n Y  \nC D'],
+        ['whitespace at the edges of a preformatted body', '<pre>  A  </pre>', '  A  '],
         ['repeated <br>', 'a<br><br>b<br><br><br><br>c', 'a\n\nb\n\nc'],
     ])('lays out %s as a browser would', (_, html, visible) => {
         expect(htmlToText(html)).toBe(visible)
