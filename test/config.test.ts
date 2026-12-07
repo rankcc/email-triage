@@ -238,6 +238,11 @@ describe('parseConfig', () => {
             expect(() => parseConfig(https)).not.toThrow()
         })
 
+        it('admits an environment reference in the port', () => {
+            const source = edit('notify.example.com/webhook', 'notify.example.com:${PORT}/webhook')
+            expect(() => parseConfig(source)).not.toThrow()
+        })
+
         it('requires header names and values that HTTP can carry', () => {
             const header = 'headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }'
             expect(failure(edit(header, 'headers = { "X Token" = "x" }'))).toBe('actions.sms.headers: "X Token" is not a valid header name')

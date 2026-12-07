@@ -172,8 +172,11 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 function readWebhook(name: string, entry: Table, where: string, placeholders: Placeholders): WebhookAction {
     if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
     noPlaceholders(entry.url, `${where}.url`)
-    // A url that starts with an environment reference gets its scheme, and its check, when the webhook runs
-    if (!/^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(entry.url) && !isHttps(entry.url.replaceAll(ENV_REF, 'x'))) {
+    const envAt = entry.url.search(ENV_REF)
+    // A reference can supply the port or even the entire URL. The expanded
+    // value is always checked again before sending.
+    const valid = envAt < 0 ? isHttps(entry.url) : envAt === 0 || /^https:\/\//i.test(entry.url)
+    if (!valid) {
         fail(`${where}.url must be an https URL`)
     }
 
