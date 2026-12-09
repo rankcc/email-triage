@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { htmlToText, readMail, senderDomain } from '../src/mail'
+import { readMail, senderDomain } from '../src/mail'
 import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENVELOPE = { from: 'bounces+123@em.github.com', to: 'me@example.net' }
@@ -89,85 +89,5 @@ describe('senderDomain', () => {
         expect(senderDomain('NoReply@GitHub.com')).toBe('github.com')
         expect(senderDomain('"a@b"@mail.example')).toBe('mail.example')
         expect(senderDomain('')).toBe('')
-    })
-})
-
-describe('htmlToText', () => {
-    it('keeps visible text after an implicit head end and skips hidden head content', () => {
-        const head = '<html><head><meta charset="UTF-8"><!-- <body> --><script>"<body>"</script><title>hidden</title>'
-        expect(htmlToText(head + '<body><p>Receipt</p></body>')).toBe('Receipt')
-        expect(htmlToText(head + '<p>Receipt</p>')).toBe('Receipt')
-    })
-    it('preserves offsets around Unicode text and mixed-case hidden tags', () => {
-        expect(htmlToText('İstanbul<STYLE>.secret{}İ</sTyLe><B>Code</B>')).toBe('İstanbulCode')
-        expect(htmlToText('<style>x</stylesheet>hidden</STYLE>visible')).toBe('visible')
-    })
-
-    it.each([
-        ['<p title="A > B">Code</p>', 'Code'],
-        ["<p title='A > B'>Code</p>", 'Code'],
-        ['before <a title="unterminated > attribute', 'before'],
-        ['<style>hidden</style data-x=">">Visible', 'Visible'],
-    ])('respects quotes in %s', (html, visible) => {
-        expect(htmlToText(html)).toBe(visible)
-    })
-
-    // A quote opens an attribute value only right after "=", as in the HTML tokenizer
-    it.each([
-        ['<a href="https://x.example"">Click</a> to verify. Your code is 482913.', 'Click to verify. Your code is 482913.'],
-        ["<b class=it's>shown</b> and ' this", "shown and ' this"],
-        ['<p title = "A > B">Code</p>', 'Code'],
-    ])('takes a stray quote in %s as part of the tag', (html, visible) => {
-        expect(htmlToText(html)).toBe(visible)
-    })
-
-    it('keeps the text and line structure, dropping markup, styles and comments', () => {
-        const html = '<head><title>t</title></head><div>Hi&nbsp;there</div><!-- x --><p>a &amp; b<br>c &#20320; &#x597D;</p>'
-        expect(htmlToText(html)).toBe('Hi there\na & b\nc 你 好')
-    })
-
-    it.each([
-        ['table cells', '<table><tr><td>Your code</td><td>482913</td></tr><tr><th>Total</th><td>£25.00</td></tr></table>', 'Your code 482913\nTotal £25.00'],
-        ['block starts', 'Hello<div>World</div>after', 'Hello\nWorld\nafter'],
-        ['rules and lists', 'b<hr>c<ul><li>one</li><li>two</li></ul>after', 'b\nc\none\ntwo\nafter'],
-        ['source line breaks', '<p>Line one\r\n   continues</p>\r\n\r\n\r\n\r\n<p>two</p>', 'Line one continues\ntwo'],
-        ['line breaks in <pre>', '<pre>line 1\r\nline 2</pre>after', 'line 1\nline 2\nafter'],
-        ['preformatted whitespace', '<p>A   B</p><pre>  AB  <b>12</b>\tX\n\n\n Y  </pre><p>C   D</p>', 'A B\n  AB  12\tX\n\n\n Y  \nC D'],
-        ['whitespace at the edges of a preformatted body', '<pre>  A  </pre>', '  A  '],
-        ['repeated <br>', 'a<br><br>b<br><br><br><br>c', 'a\n\nb\n\nc'],
-    ])('lays out %s as a browser would', (_, html, visible) => {
-        expect(htmlToText(html)).toBe(visible)
-    })
-
-    // Browsers end the head at the first element that does not belong there and show it in the
-    // body, so the reader sees this text too
-    it('keeps text that a browser moves out of the head', () => {
-        const html = '<html><head><p>Shown by browsers</p><title>t</title></head><body><p>Receipt</p></body></html>'
-        expect(htmlToText(html)).toBe('Shown by browsers\nReceipt')
-    })
-
-    it('leaves unknown entities as they are', () => {
-        expect(htmlToText('&bogus; &#x110000;')).toBe('&bogus; �')
-    })
-})
-
-describe('htmlToText on awkward markup', () => {
-    it('keeps a < that does not open a tag, and drops what follows an unclosed tag', () => {
-        expect(htmlToText('5 < 6 and <b>bold</b>')).toBe('5 < 6 and bold')
-        expect(htmlToText('ok <a href="x')).toBe('ok')
-        expect(htmlToText('ok <style>p{}')).toBe('ok')
-        expect(htmlToText('ok <!-- never closed')).toBe('ok')
-    })
-
-    // Inputs that make backtracking regular expressions take quadratic time: minutes at these
-    // sizes. workerd's clock stands still while code runs, so the test cannot time itself and
-    // relies on finishing at all.
-    it.each([
-        ['unclosed tags', '<a'.repeat(400_000)],
-        ['unclosed comments', '<!--'.repeat(200_000)],
-        ['unclosed hidden elements', '<style>'.repeat(100_000)],
-        ['entity-like runs', '&' + 'a'.repeat(800_000)],
-    ])('stays linear on %s', (_, html) => {
-        expect(htmlToText(html)).toBeTypeOf('string')
     })
 })

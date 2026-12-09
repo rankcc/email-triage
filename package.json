@@ -19,7 +19,6 @@
     },
     "dependencies": {
         "@anthropic-ai/sdk": "1.16.0",
-        "entities": "9.0.0",
         "openai": "7.68.0",
         "postal-mime": "4.2.1",
         "smol-toml": "1.9.1"

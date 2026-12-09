@@ -23,8 +23,8 @@ each through its official SDK with structured JSON output.
    random nonce, including the envelope sender and recipient addresses. Receiver authentication results
    sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. A field with `verbatim = true` must appear word for word
-   in the subject or the text of the body excerpt sent to the model. For HTML, this check decodes entities
-   and excludes markup and elements with the `hidden` attribute. Other fields can use the format in their description.
+   in the subject or the body excerpt sent to the model. HTML is checked as written, so a value split
+   by a tag or written with entities is dropped. Other fields can use the format in their description.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or

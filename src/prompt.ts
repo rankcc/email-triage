@@ -11,7 +11,7 @@ export interface Prompt {
 
 export interface Built {
     prompt: Prompt
-    // Exact excerpts sent to the model, before rendering HTML for verification.
+    // Exact excerpts sent to the model, which verbatim values are checked against
     shown: Pick<Mail, 'subject' | 'body'>
 }
 
@@ -51,7 +51,7 @@ function system(config: Config): string {
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
         '- params: extract values from the subject or body in the format described for the chosen tag. ' +
-        'For fields marked (verbatim), copy the value exactly from the subject or visible body text. ' +
+        'For fields marked (verbatim), copy the value exactly as it is written in the subject or body. ' +
         'Use null for missing values and for params of other tags.\n'
     )
 }
