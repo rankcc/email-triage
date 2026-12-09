@@ -54,6 +54,20 @@ describe('runActions', () => {
         expect(outcome).toEqual({ forwarded: ['me@example.com', 'archive@example.com', 'Archive@EXAMPLE.com'], webhooks: [] })
     })
 
+    it.each([
+        ['bücher.example', 'XN--BCHER-KVA.EXAMPLE'],
+        ['XN--BCHER-KVA.EXAMPLE', 'bücher.example'],
+    ])('forwards once per mailbox using the first spelling of %s', async (first, second) => {
+        const { message, forwards } = fakeMessage()
+        const { fetch } = fakeFetch()
+        const destinations = [`Alice@${first}`, `Alice@${second}`, `alice@${second}`]
+        const actions = destinations.map((to): Action => ({ type: 'forward', name: to, to }))
+        const outcome = await runActions(actions, { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+        const expected = [`Alice@${first}`, `alice@${second}`]
+        expect(forwards.map(forward => forward.to)).toEqual(expected)
+        expect(outcome.forwarded).toEqual(expected)
+    })
+
     it('lets a failed forward fail the run, before any webhook', async () => {
         const { message } = fakeMessage('archive@example.com')
         const { fetch, requests } = fakeFetch()

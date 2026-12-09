@@ -151,6 +151,13 @@ function readLlm(value: unknown): LlmConfig {
     return llm
 }
 
+export function asciiMailboxDomain(domain: string): string {
+    if (/[^\x00-\x7f]/.test(domain) || /(?:^|\.)xn--/i.test(domain)) {
+        return new URL('https://' + domain).hostname
+    }
+    return domain.toLowerCase()
+}
+
 function isForwardAddress(address: string): boolean {
     const at = address.lastIndexOf('@')
     if (at <= 0) return false
@@ -158,17 +165,15 @@ function isForwardAddress(address: string): boolean {
     const localBytes = new TextEncoder().encode(local).length
     if (localBytes > 64 || !(QUOTED_LOCAL.test(local) || local.split('.').every(atom => MAILBOX_ATOM.test(atom)))) return false
 
-    let domain = address.slice(at + 1)
+    const domain = address.slice(at + 1)
     if (!domain.includes('.') || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return false
     // The DNS label limit applies to the ASCII form of internationalized domains.
-    if (/[^\x00-\x7f]/.test(domain) || /(?:^|\.)xn--/i.test(domain)) {
-        try {
-            domain = new URL('https://' + domain).hostname
-        } catch {
-            return false
-        }
+    try {
+        const ascii = asciiMailboxDomain(domain)
+        return localBytes + 1 + ascii.length <= 254 && ascii.split('.').every(label => DOMAIN_LABEL.test(label))
+    } catch {
+        return false
     }
-    return localBytes + 1 + domain.length <= 254 && domain.split('.').every(label => DOMAIN_LABEL.test(label))
 }
 
 function readActions(value: unknown): Map<string, { action: Action; placeholders: Placeholders }> {

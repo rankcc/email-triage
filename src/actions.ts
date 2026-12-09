@@ -1,4 +1,4 @@
-import { type Action, isHeaderValue, isHttps, type WebhookAction } from './config'
+import { type Action, asciiMailboxDomain, isHeaderValue, isHttps, type WebhookAction } from './config'
 import type { Fetch } from './llm'
 import { expandEnv, MissingEnv, render } from './template'
 
@@ -42,7 +42,7 @@ export async function runActions(actions: Action[], context: ActionContext): Pro
     for (const action of actions) {
         if (action.type !== 'forward') continue
         const at = action.to.lastIndexOf('@')
-        const key = action.to.slice(0, at) + action.to.slice(at).toLowerCase()
+        const key = action.to.slice(0, at + 1) + asciiMailboxDomain(action.to.slice(at + 1))
         if (sent.has(key)) continue
         try {
             await context.message.forward(action.to, new Headers(context.headers))
