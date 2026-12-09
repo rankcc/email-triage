@@ -87,8 +87,21 @@ describe('triage in route mode', () => {
         message.raw = stream(mime({ html: '<head><title>Receipt</title><body><p>Caf&eacute; &pound;25</p>' }))
         const net = network({ ...OTP, params: { code: 'Café £25' } })
         await triage(message, ENV, config(), deps(net.fetch).deps)
-        expect(net.prompts[0]).toContain('Café £25')
+        expect(net.prompts[0]).toContain('<p>Caf&eacute; &pound;25</p>')
         expect(net.webhooks[0]?.body).toMatchObject({ title: 'Café £25 ' })
+    })
+    it.each(['654321', '123456', '888888', '999999'])('checks %s against visible text in the HTML prefix sent', async code => {
+        const { message, forwards } = incoming()
+        const html = '<div HIDDEN><div>123456</div></div><img hidden><p data-hidden="888888"><b>654</b>321</p>'
+        message.raw = stream(mime({ html: html + ' '.repeat(200) + '<p>999999</p>' }))
+        const net = network({ ...OTP, params: { code } })
+        await triage(message, ENV, config(), deps(net.fetch).deps)
+        expect(net.prompts[0]).toContain('Body format: text/html')
+        expect(net.prompts[0]).toContain(html)
+        expect(net.prompts[0]).not.toContain('999999')
+        expect(forwards).toHaveLength(1)
+        if (code === '654321') expect(net.webhooks[0]?.body).toMatchObject({ title: '654321 ' })
+        else expect(net.webhooks).toHaveLength(0)
     })
     it("acts on the model's tag: forwards with headers, posts the webhook and logs a summary", async () => {
         const { message, forwards } = incoming()

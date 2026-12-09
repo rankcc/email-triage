@@ -17,6 +17,7 @@ export interface Mail {
     subject: string
     date: string
     body: string
+    bodyType: 'text/plain' | 'text/html'
     bodyTruncated?: boolean
     attachments: string[]
     auth: Auth | null
@@ -25,8 +26,6 @@ export interface Mail {
 const CLOUDFLARE = 'mx.cloudflare.net'
 // Cloudflare's own field is short; a long one is not Cloudflare's and is not worth scanning
 const MAX_AUTH_FIELD = 8192
-// HTML runs to many times the text it shows, and the prompt shows a bounded amount of text
-const MAX_HTML_CHARS = 1_000_000
 // Skip head metadata individually: HTML permits the head to end without a closing tag.
 const HIDDEN = new Set(['style', 'script', 'title', 'template'])
 const WHITESPACE = new Set(['\t', '\n', '\f', '\r', ' '])
@@ -42,6 +41,7 @@ const CELLS = new Set(['td', 'th'])
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
     const from = mailbox(email.from)
+    const text = email.text?.trim()
     return {
         envelopeFrom: envelope.from,
         to: envelope.to,
@@ -49,7 +49,8 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
         fromName: from.name,
         subject: email.subject ?? '',
         date: email.date ?? '',
-        body: email.text?.trim() || htmlToText(email.html ?? ''),
+        body: text || email.html || '',
+        bodyType: !text && email.html ? 'text/html' : 'text/plain',
         attachments: email.attachments.flatMap((attachment) => (attachment.filename === null ? [] : [attachment.filename])),
         auth: cloudflareAuth(email.headers),
     }
@@ -67,9 +68,22 @@ export function readHeaderMetadata(headers: Headers): Pick<Mail, 'from' | 'subje
     }
 }
 
+export async function visibleHtmlText(html: string): Promise<string> {
+    if (/hidden/i.test(html)) {
+        // Use HTML closing rules for nested and void elements. If the excerpt
+        // cannot be parsed, only the subject can corroborate a verbatim value.
+        const rewriter = new HTMLRewriter().on('[hidden]', { element(element) { element.remove() } })
+        try {
+            html = await rewriter.transform(new Response(html)).text()
+        } catch {
+            return ''
+        }
+    }
+    return htmlToText(html)
+}
+
 // Advance past each tag once so even unclosed markup takes linear time.
-export function htmlToText(html: string): string {
-    const source = html.slice(0, MAX_HTML_CHARS)
+export function htmlToText(source: string): string {
     const tagName = /<\/?([a-z][a-z0-9]*)(?=[\t\n\f\r />])/iy
     let text = ''
     let pre = 0

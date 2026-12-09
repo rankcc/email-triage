@@ -46,6 +46,7 @@ describe('buildPrompt', () => {
                     'Subject: Your sign-in code',
                     'Date: 2026-12-02T10:00:00.000Z',
                     'Attachments: none',
+                    'Body format: text/plain',
                     '',
                     'Your code is 482913. It expires in 10 minutes.',
                     NONCE,

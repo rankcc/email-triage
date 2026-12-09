@@ -4,7 +4,7 @@ import { mimePreview } from './mime-preview'
 import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
-import { type Mail, readHeaderMetadata, readMail, senderDomain } from './mail'
+import { type Mail, readHeaderMetadata, readMail, senderDomain, visibleHtmlText } from './mail'
 import { buildPrompt } from './prompt'
 import { readVerdict, type Verdict, VerdictError } from './verdict'
 
@@ -83,7 +83,8 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         if (preview?.truncated) mail.bodyTruncated = true
         const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
         const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
-        verdict = readVerdict(answer, config, shown)
+        const evidence = mail.bodyType === 'text/html' ? { ...shown, body: await visibleHtmlText(shown.body) } : shown
+        verdict = readVerdict(answer, config, evidence)
     } catch (caught) {
         diagnostic = fallbackDiagnostic(caught)
     }

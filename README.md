@@ -14,15 +14,17 @@ each through its official SDK with structured JSON output.
 
 ## How a message is handled
 
-1. **Read.** [postal-mime](https://github.com/postalsys/postal-mime) parses the message. An HTML-only
-   body is turned into text. SPF, DKIM and DMARC results come from the first `Authentication-Results`
-   field, and only when Cloudflare wrote it (authserv-id `mx.cloudflare.net`).
+1. **Read.** [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
+   the plain-text body when it contains text, otherwise it gets the HTML markup. SPF, DKIM and DMARC
+   results come from the first `Authentication-Results` field, and only when Cloudflare wrote it
+   (authserv-id `mx.cloudflare.net`).
 2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. Receiver authentication results
    sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. A field with `verbatim = true` must appear word for word
-   in the subject or body shown to the model. Other fields can use the format in their description.
+   in the subject or the text of the body excerpt sent to the model. For HTML, this check decodes entities
+   and excludes markup and elements with the `hidden` attribute. Other fields can use the format in their description.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
@@ -90,7 +92,7 @@ actions = ["inbox"]
 | `model` | yes | The model ID, e.g. `claude-opus-5-5` |
 | `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
 | `context` | no | A few lines about the recipient, added to the prompt, e.g. which senders always matter |
-| `max_body_chars` | no | How much of the body the model sees, default 20000. A longer body is cut, and the prompt says so |
+| `max_body_chars` | no | How much of the body the model sees, including markup for HTML, default 20000. A longer body is cut, and the prompt says so |
 
 The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's
 display name and address) and includes up to 16 attachment names of up to 128 units each.

@@ -20,6 +20,7 @@ describe('readMail', () => {
             subject: 'Your sign-in code',
             date: '2026-12-02T10:00:00.000Z',
             body: 'Your code is 482913. It expires in 10 minutes.',
+            bodyType: 'text/plain',
             attachments: [],
             auth: null,
         })
@@ -31,16 +32,17 @@ describe('readMail', () => {
         expect(mail.body).toBe('验证码：482913')
     })
 
-    it('turns an HTML-only body into text', async () => {
+    it.each([undefined, ' \t\r\n'])('uses the original HTML when the plain part is %j', async text => {
         const html = '<html><body><p>Your code is <b>482913</b>.</p><style>p{color:red}</style></body></html>'
-        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
-        expect(mail.body).toContain('Your code is 482913.')
-        expect(mail.body).not.toMatch(/<|color:red/)
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text, html })), ENVELOPE)
+        expect(mail.bodyType).toBe('text/html')
+        expect(mail.body).toContain(html)
     })
 
     it('prefers the text part when the mail has both', async () => {
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, html: '<p>HTML version</p>' })), ENVELOPE)
         expect(mail.body).toBe(DEFAULT_MAIL.text)
+        expect(mail.bodyType).toBe('text/plain')
     })
 
     it('lists attachments by file name, leaving out unnamed inline parts', async () => {

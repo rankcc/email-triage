@@ -11,7 +11,7 @@ export interface Prompt {
 
 export interface Built {
     prompt: Prompt
-    // Verbatim values must appear in the subject or body as shown to the model
+    // Exact excerpts sent to the model, before rendering HTML for verification.
     shown: Pick<Mail, 'subject' | 'body'>
 }
 
@@ -51,7 +51,7 @@ function system(config: Config): string {
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
         '- params: extract values from the subject or body in the format described for the chosen tag. ' +
-        'For fields marked (verbatim), copy the value exactly from the subject or body. ' +
+        'For fields marked (verbatim), copy the value exactly from the subject or visible body text. ' +
         'Use null for missing values and for params of other tags.\n'
     )
 }
@@ -72,6 +72,7 @@ function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): str
         `Subject: ${subject}`,
         `Date: ${cut(mail.date, MAX_HEADER_CHARS)}`,
         `Attachments: ${filenames.length > 0 ? filenames.join(', ') : 'none'}`,
+        `Body format: ${mail.bodyType}`,
         '',
         body,
         nonce,

@@ -55,6 +55,7 @@ export const MAIL: Mail = {
     subject: 'Your sign-in code',
     date: '2026-12-02T10:00:00.000Z',
     body: 'Your code is 482913. It expires in 10 minutes.',
+    bodyType: 'text/plain',
     attachments: [],
     auth: { spfMailFrom: 'pass', dkim: ['pass'], dmarc: 'pass' },
 }
