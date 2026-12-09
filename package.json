@@ -4,7 +4,7 @@
     "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/theRank/email-triage.git"
+        "url": "git+https://github.com/rankcc/email-triage.git"
     },
     "private": true,
     "type": "module",

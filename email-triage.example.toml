@@ -24,7 +24,7 @@ to = "me@example.com"
 type = "forward"
 to = "promotions@example.com"
 
-# Posts to notify-relay (https://github.com/theRank/notify-relay); any JSON webhook works.
+# Posts to notify-relay (https://github.com/rankcc/notify-relay); any JSON webhook works.
 # NOTIFY_TOKEN is a Worker secret.
 [actions.sms]
 type = "webhook"
