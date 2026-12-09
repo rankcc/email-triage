@@ -8,13 +8,24 @@ const CRLF = new Uint8Array([13, 10])
 const decoder = new TextDecoder()
 
 type Part = 'headers' | 'plain' | 'html' | 'skip'
+type DefaultType = 'text/plain' | 'message/rfc822'
+interface Boundary {
+    delimiter: string
+    childType: DefaultType
+}
 
-function partHeaders(bytes: Uint8Array) {
+function partHeaders(bytes: Uint8Array, defaultType: DefaultType): { part: Part; boundary?: Boundary } {
     const headers = decoder.decode(bytes).replace(/\r?\n[ \t]+/g, ' ')
-    const type = /^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? 'text/plain'
+    const type = /^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? defaultType
     const disposition = /^content-disposition:[ \t]*([^;\s]+)/im.exec(headers)?.[1]?.toLowerCase()
     const media = type.split(';', 1)[0]!.trim().toLowerCase()
-    if (disposition === 'attachment') return { part: 'skip' as const }
+    if (disposition === 'attachment') return { part: 'skip' }
+    if (media === 'message/rfc822') {
+        const encoding = /^content-transfer-encoding:[ \t]*([^;\s(]+)/im.exec(headers)?.[1]?.toLowerCase()
+        const inline = disposition === undefined || disposition === 'inline'
+        const raw = encoding === undefined || ['7bit', '8bit', 'binary'].includes(encoding)
+        return { part: inline && raw ? 'headers' : 'skip' }
+    }
     if (media.startsWith('multipart/')) {
         // Consume quoted parameter values whole, including embedded semicolons.
         const params = /;\s*([^;=\s]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\s]+))/g
@@ -22,7 +33,10 @@ function partHeaders(bytes: Uint8Array) {
             if (name!.toLowerCase() !== 'boundary') continue
             const boundary = quoted?.replace(/\\(.)/g, '$1') ?? token!
             if (boundary.length > 0 && boundary.length <= 70 && /^[\x20-\x7e]+$/.test(boundary)) {
-                return { part: 'skip' as const, delimiter: '--' + boundary }
+                return {
+                    part: 'skip',
+                    boundary: { delimiter: '--' + boundary, childType: media === 'multipart/digest' ? 'message/rfc822' : 'text/plain' },
+                }
             }
         }
         throw new Error('Invalid multipart boundary')
@@ -39,13 +53,21 @@ export async function mimePreview(raw: ReadableStream<Uint8Array>, maxBodyChars:
     const remaining = { plain, html }
     const output = new Uint8Array(MAX_STRUCTURE + plain + html)
     const line = new Uint8Array(Math.max(MAX_STRUCTURE, plain, html))
-    const boundaries: string[] = []
+    const boundaries: Boundary[] = []
     let part: Part = 'headers'
+    let defaultType: DefaultType = 'text/plain'
     let parts = 1
     let written = 0
     let structure = 0
     let headerStart = 0
     let truncated = false
+
+    function beginHeaders(type: DefaultType) {
+        if (++parts > MAX_PARTS) throw new Error('Too many MIME parts')
+        defaultType = type
+        part = 'headers'
+        headerStart = written
+    }
 
     function writeStructure(bytes: Uint8Array) {
         structure += bytes.length
@@ -57,14 +79,14 @@ export async function mimePreview(raw: ReadableStream<Uint8Array>, maxBodyChars:
     function finishLine(bytes: Uint8Array, length: number) {
         if (boundaries.length && bytes[0] === 45 && bytes[1] === 45 && bytes.length === length) {
             const delimiter = decoder.decode(bytes).trimEnd()
-            const index = boundaries.findLastIndex(b => delimiter === b || delimiter === b + '--')
+            const index = boundaries.findLastIndex(b => delimiter === b.delimiter || delimiter === b.delimiter + '--')
             if (index >= 0) {
                 writeStructure(bytes)
-                const closing = delimiter !== boundaries[index]
+                const boundary = boundaries[index]!
+                const closing = delimiter !== boundary.delimiter
                 boundaries.length = index + (closing ? 0 : 1)
-                if (!closing && ++parts > MAX_PARTS) throw new Error('Too many MIME parts')
-                part = closing ? 'skip' : 'headers'
-                headerStart = written
+                if (closing) part = 'skip'
+                else beginHeaders(boundary.childType)
                 return
             }
         }
@@ -72,9 +94,10 @@ export async function mimePreview(raw: ReadableStream<Uint8Array>, maxBodyChars:
             if (length !== bytes.length) throw new Error('MIME header exceeds preview budget')
             writeStructure(bytes)
             if ((length === 1 && bytes[0] === 10) || (length === 2 && bytes[0] === 13 && bytes[1] === 10)) {
-                const parsed = partHeaders(output.subarray(headerStart, written))
+                const parsed = partHeaders(output.subarray(headerStart, written), defaultType)
                 part = parsed.part
-                if (parsed.delimiter) boundaries.push(parsed.delimiter)
+                if (parsed.boundary) boundaries.push(parsed.boundary)
+                if (part === 'headers') beginHeaders('text/plain')
             }
         } else if (part !== 'skip') {
             const count = Math.min(length, remaining[part])

@@ -3,6 +3,50 @@ import { expect, it } from 'vitest'
 import { mimePreview } from '../src/mime-preview'
 import { stream } from './mime'
 
+it.each([
+    ['mixed', ['Content-Type: message/rfc822', 'Content-Disposition: inline', 'Content-Transfer-Encoding: 8bit']],
+    ['mixed', ['Content-Type: message/rfc822']],
+    ['digest', []],
+] as const)('keeps inline forwarded mail in multipart/%s while skipping nested file contents', async (subtype, wrapper) => {
+    const raw = [
+        `Content-Type: multipart/${subtype}; boundary=outer`, '', '--outer', ...wrapper, '',
+        'Subject: Forwarded invoice', 'Content-Type: multipart/mixed; boundary=inner', '',
+        '--inner', 'Content-Type: application/pdf', 'Content-Disposition: attachment; filename="invoice.pdf"', '',
+        'X'.repeat(1024 * 1024), '--inner', 'Content-Type: text/plain', '', 'Invoice total: 42.',
+        '--inner--', '--outer', 'Content-Type: text/plain', '', 'Outer note.', '--outer--',
+    ].join('\r\n')
+    const full = await PostalMime.parse(raw)
+    const preview = await mimePreview(stream(raw), 200)
+    expect(preview.bytes.length).toBeLessThan(1024)
+    const mail = await PostalMime.parse(preview.bytes)
+    expect(mail.text).toBe(full.text)
+    expect(mail.text).toContain('Forwarded invoice')
+    expect(mail.text).toContain('Invoice total: 42.')
+    expect(mail.text).toContain('Outer note.')
+    expect(mail.attachments[0]?.filename).toBe('invoice.pdf')
+    expect(mail.attachments[0]?.content).toHaveProperty('byteLength', 0)
+})
+
+it.each([
+    ['Content-Disposition: attachment; filename="invoice.eml"', 'Subject: invoice\r\n\r\nInvoice total: 42.'],
+    ['Content-Transfer-Encoding: base64', btoa('Subject: invoice\r\n\r\nInvoice total: 42.')],
+    ['Content-Transfer-Encoding: quoted-printable', 'Subject: invoice\r\n\r\nInvoice total: 42.'],
+])('drops the enclosed message payload for %s', async (header, payload) => {
+    const raw = ['Content-Type: message/rfc822', header, '', payload].join('\r\n')
+    const preview = await mimePreview(stream(raw), 200)
+    const mail = await PostalMime.parse(preview.bytes)
+    expect(mail.attachments[0]?.content).toHaveProperty('byteLength', 0)
+    expect(mail.text).toBeUndefined()
+})
+
+it('shares the text budget across forwarded messages', async () => {
+    const forwarded = ['--b', 'Content-Type: message/rfc822', '', 'Subject: Invoice', '', 'x'.repeat(3000)]
+    const raw = ['Content-Type: multipart/mixed; boundary=b', '', ...forwarded, ...forwarded, '--b--'].join('\r\n')
+    const preview = await mimePreview(stream(raw), 200)
+    expect(preview.truncated).toBe(true)
+    expect(preview.bytes.length).toBeLessThan(4500)
+})
+
 it('drops file bytes across chunks and decodes the following text and filename', async () => {
     const encoder = new TextEncoder()
     const block = encoder.encode('A'.repeat(16_384))
