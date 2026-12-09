@@ -48,6 +48,66 @@ function withoutComments(value: string): string {
     return result + value.slice(start)
 }
 
+function decodeBoundaryBytes(value: string, charset: string): string {
+    const bytes = new TextEncoder().encode(value)
+    let length = 0
+    for (let i = 0; i < bytes.length; i++) {
+        if (bytes[i] === 0x25 && i + 2 < bytes.length) {
+            const hex = String.fromCharCode(bytes[i + 1]!, bytes[i + 2]!)
+            if (/^[0-9a-f]{2}$/i.test(hex)) {
+                bytes[length++] = parseInt(hex, 16)
+                i += 2
+                continue
+            }
+        }
+        bytes[length++] = bytes[i]!
+    }
+    const data = bytes.subarray(0, length)
+    try {
+        return new TextDecoder(charset).decode(data)
+    } catch {
+        return decoder.decode(data)
+    }
+}
+
+function multipartBoundary(type: string): string {
+    // Consume quoted values whole so semicolons inside other parameters are skipped.
+    const params = /;\s*([^;=\s]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\s]+))/g
+    const sections = new Map<string, { index: number; encoded: boolean; value: string }>()
+    let charset = 'utf-8'
+    for (const [, name, quoted, token] of type.matchAll(params)) {
+        const key = name!.toLowerCase()
+        let value = quoted?.replace(/\\(.)/g, '$1') ?? token!
+        if (key === 'boundary') return value.trimEnd()
+        const match = /^boundary\*(?:(\d+)\*?)?$/.exec(key)
+        if (!match || sections.has(key)) continue
+        const index = Number(match[1] ?? 0)
+        const encoded = key.endsWith('*')
+        if (index === 0 && encoded) {
+            const prefix = /^([^']*)'[^']*'/.exec(value)
+            if (prefix) {
+                charset = prefix[1] || 'utf-8'
+                value = value.slice(prefix[0].length)
+            }
+        }
+        sections.set(key, { index, encoded, value })
+    }
+
+    // An escape or a multibyte character can span adjacent encoded sections.
+    let boundary = ''
+    let pending = ''
+    for (const section of [...sections.values()].sort((a, b) => a.index - b.index)) {
+        if (section.encoded) pending += section.value
+        else {
+            if (pending) boundary += decodeBoundaryBytes(pending, charset)
+            pending = ''
+            boundary += section.value
+        }
+    }
+    if (pending) boundary += decodeBoundaryBytes(pending, charset)
+    return boundary.trimEnd()
+}
+
 function partHeaders(bytes: Uint8Array, defaultType: DefaultType): { part: Part; boundary?: Boundary } {
     const headers = decoder.decode(bytes).replace(/\r?\n[ \t]+/g, ' ')
     const type = withoutComments(/^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? defaultType)
@@ -63,19 +123,12 @@ function partHeaders(bytes: Uint8Array, defaultType: DefaultType): { part: Part;
         return { part: inline && raw ? 'headers' : 'skip' }
     }
     if (media.startsWith('multipart/')) {
-        // Consume quoted parameter values whole, including embedded semicolons.
-        const params = /;\s*([^;=\s]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\s]+))/g
-        for (const [, name, quoted, token] of type.matchAll(params)) {
-            if (name!.toLowerCase() !== 'boundary') continue
-            const boundary = quoted?.replace(/\\(.)/g, '$1') ?? token!
-            if (boundary.length > 0 && boundary.length <= 70 && /^[\x20-\x7e]+$/.test(boundary)) {
-                return {
-                    part: 'skip',
-                    boundary: { delimiter: '--' + boundary, childType: media === 'multipart/digest' ? 'message/rfc822' : 'text/plain' },
-                }
-            }
+        const boundary = multipartBoundary(type)
+        if (boundary.length > 70 || !/^[\x20-\x7e]+$/.test(boundary)) throw new Error('Invalid multipart boundary')
+        return {
+            part: 'skip',
+            boundary: { delimiter: '--' + boundary, childType: media === 'multipart/digest' ? 'message/rfc822' : 'text/plain' },
         }
-        throw new Error('Invalid multipart boundary')
     }
     const part: Part = media === 'text/plain' ? 'plain' : media === 'text/html' ? 'html' : 'skip'
     return { part }

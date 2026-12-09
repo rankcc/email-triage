@@ -3,6 +3,27 @@ import { expect, it } from 'vitest'
 import { mimePreview } from '../src/mime-preview'
 import { stream } from './mime'
 
+it.each([
+    ['boundary*0=part; boundary*1=ition', 'partition'],
+    ['BOUNDARY*1="ition";\r\n boundary*0=part', 'partition'],
+    ["boundary*0*=utf-8'en'part%3; boundary*1*=A; boundary*2=%41", 'part:%41'],
+    ["boundary*=utf-16le''%62%00", 'b'],
+    ['boundary*0=ignored; boundary=chosen; boundary*1=too', 'chosen'],
+])('reads the same body as full parsing for %s', async (params, boundary) => {
+    const raw = [
+        'Content-Type: multipart/mixed; ' + params, '', '--' + boundary,
+        'Content-Type: application/pdf', 'Content-Disposition: attachment; filename="invoice.pdf"', '',
+        'X'.repeat(1024 * 1024), '--' + boundary, 'Content-Type: text/plain', '', 'Invoice total: 42.', '--' + boundary + '--',
+    ].join('\r\n')
+    const full = await PostalMime.parse(raw)
+    expect(full.text).toBe('Invoice total: 42.')
+    const preview = await mimePreview(stream(raw), 200)
+    const mail = await PostalMime.parse(preview.bytes)
+    expect(mail.text).toBe(full.text)
+    expect(mail.attachments[0]?.filename).toBe('invoice.pdf')
+    expect(mail.attachments[0]?.content).toHaveProperty('byteLength', 0)
+})
+
 it.each(['text/plain (US-ASCII)', '(note (inner)) text/plain', 'text/plain (escaped \\) here)'])(
     'keeps the same body as full parsing for %s', async type => {
         const raw = ['Content-Type: ' + type, '', 'Invoice total: 42.'].join('\r\n')
