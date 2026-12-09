@@ -96,6 +96,13 @@ describe('runActions', () => {
     })
 
     describe('a failed webhook is reported, not thrown, and others still run', () => {
+        it('rejects an unencodable header from the environment before sending', async () => {
+            const { message } = fakeMessage()
+            const { fetch, requests } = fakeFetch()
+            const result = await runActions([SMS], { message, fetch, headers: HEADERS, values: VALUES, env: { NOTIFY_TOKEN: '通知' } })
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'request_failed' }])
+            expect(requests).toHaveLength(0)
+        })
         it.each(['8443', 'abc'])('validates the expanded webhook port %s before sending', async (port) => {
             const { message } = fakeMessage()
             const { fetch, requests } = fakeFetch()

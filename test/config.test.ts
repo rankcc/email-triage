@@ -270,6 +270,16 @@ describe('parseConfig', () => {
             expect(failure(edit(header, 'headers = { "X-Note" = "line one\\nline two" }'))).toBe('actions.sms.headers.X-Note must be one line')
         })
 
+        it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {
+            const source = edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', `"X-Note" = "${value}"`)
+            expect(failure(source)).toBe('actions.sms.headers.X-Note is not a valid HTTP header value')
+        })
+
+        it('preserves valid header templates for runtime expansion', () => {
+            const source = edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', '"X-Note" = "Café ${NOTIFY_TOKEN}"')
+            expect(parseConfig(source).tags[0]!.actions[1]).toMatchObject({ headers: { 'X-Note': 'Café ${NOTIFY_TOKEN}' } })
+        })
+
         it('keeps mail content out of the url and headers', () => {
             const url = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify.example.com/{subject}"')
             expect(failure(url)).toBe('actions.sms.url: placeholders such as {subject} are only allowed in body')

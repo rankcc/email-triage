@@ -60,6 +60,11 @@ export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 // HTTP's token characters (RFC 9110); fetch rejects any other name on every run
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
+export function isHeaderValue(value: string): boolean {
+    // workerd accepts Unicode as UTF-8. HTTP field values allow HTAB, printable bytes and obs-text.
+    return !/[^\t\x20-\x7e\x80-\xff]/.test(value)
+}
+
 const EFFORTS: Record<Provider, readonly string[]> = {
     anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
     openai: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -211,6 +216,7 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
             if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
             if (/[\r\n\0]/.test(text)) fail(`${where}.headers.${header} must be one line`)
             noPlaceholders(text, `${where}.headers.${header}`)
+            if (!isHeaderValue(text.replaceAll(ENV_REF, 'x'))) fail(`${where}.headers.${header} is not a valid HTTP header value`)
             headers.push([header, text])
         }
     }

@@ -1,4 +1,4 @@
-import { type Action, isHttps, type WebhookAction } from './config'
+import { type Action, isHeaderValue, isHttps, type WebhookAction } from './config'
 import type { Fetch } from './llm'
 import { expandEnv, MissingEnv, render } from './template'
 
@@ -69,7 +69,11 @@ export async function postWebhook(action: WebhookAction, { values, env, fetch }:
         const url = expandEnv(action.url, env)
         if (!isHttps(url)) return failed('the url is not https')
         const headers = new Headers()
-        for (const [name, value] of Object.entries(action.headers)) headers.append(name, expandEnv(value, env))
+        for (const [name, value] of Object.entries(action.headers)) {
+            const expanded = expandEnv(value, env)
+            if (!isHeaderValue(expanded)) return failed('request_failed')
+            headers.append(name, expanded)
+        }
         headers.set('Content-Type', 'application/json')
         const response = await fetch(url, {
             method: 'POST',
