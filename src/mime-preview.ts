@@ -14,14 +14,50 @@ interface Boundary {
     childType: DefaultType
 }
 
+function withoutComments(value: string): string {
+    if (!value.includes('(')) return value
+    let result = ''
+    let start = 0
+    let depth = 0
+    let commentStart = 0
+    let quoted = false
+    let parameterValue = false
+    let previous = ''
+    for (let i = 0; i < value.length; i++) {
+        const char = value[i]!
+        if (char === '\\') {
+            if (depth === 0) previous = value[i + 1] ?? char
+            i++
+        } else if (depth > 0) {
+            if (char === '(') depth++
+            else if (char === ')' && --depth === 0) start = i + 1
+        } else if (!quoted && char === '(' && (!parameterValue || previous === ' ' || previous === '\t')) {
+            // PostalMime keeps parentheses attached to an unquoted parameter value.
+            result += value.slice(start, i)
+            commentStart = i
+            depth = 1
+        } else {
+            if (char === '"') quoted = !quoted
+            else if (!quoted && char === '=') parameterValue = true
+            else if (!quoted && char === ';') parameterValue = false
+            previous = char
+        }
+    }
+    // Match PostalMime's recovery for an open comment before a later parameter.
+    if (depth > 0) return value.includes(';', commentStart) ? value : result
+    return result + value.slice(start)
+}
+
 function partHeaders(bytes: Uint8Array, defaultType: DefaultType): { part: Part; boundary?: Boundary } {
     const headers = decoder.decode(bytes).replace(/\r?\n[ \t]+/g, ' ')
-    const type = /^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? defaultType
-    const disposition = /^content-disposition:[ \t]*([^;\s]+)/im.exec(headers)?.[1]?.toLowerCase()
+    const type = withoutComments(/^content-type:[ \t]*(.*)/im.exec(headers)?.[1] ?? defaultType)
+    const dispositionValue = withoutComments(/^content-disposition:[ \t]*(.*)/im.exec(headers)?.[1] ?? '')
+    const disposition = /^[ \t]*([^;\s]+)/.exec(dispositionValue)?.[1]?.toLowerCase()
     const media = type.split(';', 1)[0]!.trim().toLowerCase()
     if (disposition === 'attachment') return { part: 'skip' }
     if (media === 'message/rfc822') {
-        const encoding = /^content-transfer-encoding:[ \t]*([^;\s(]+)/im.exec(headers)?.[1]?.toLowerCase()
+        const encodingValue = withoutComments(/^content-transfer-encoding:[ \t]*(.*)/im.exec(headers)?.[1] ?? '')
+        const encoding = /^[ \t]*([\w-]+)/.exec(encodingValue)?.[1]?.toLowerCase()
         const inline = disposition === undefined || disposition === 'inline'
         const raw = encoding === undefined || ['7bit', '8bit', 'binary'].includes(encoding)
         return { part: inline && raw ? 'headers' : 'skip' }

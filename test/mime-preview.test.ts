@@ -3,9 +3,36 @@ import { expect, it } from 'vitest'
 import { mimePreview } from '../src/mime-preview'
 import { stream } from './mime'
 
+it.each(['text/plain (US-ASCII)', '(note (inner)) text/plain', 'text/plain (escaped \\) here)'])(
+    'keeps the same body as full parsing for %s', async type => {
+        const raw = ['Content-Type: ' + type, '', 'Invoice total: 42.'].join('\r\n')
+        const full = await PostalMime.parse(raw)
+        const preview = await mimePreview(stream(raw), 200)
+        expect(full.text?.trimEnd()).toBe('Invoice total: 42.')
+        expect((await PostalMime.parse(preview.bytes)).text).toBe(full.text)
+    },
+)
+
+it('ignores commented parameters, preserves quoted parentheses and skips the file before the body', async () => {
+    const raw = [
+        'Content-Type: multipart/mixed (note; boundary=unused);', ' boundary="part(1)"',
+        '', '--part(1)', 'Content-Type: text/plain', 'Content-Disposition: (file) attachment; filename="notes(1).txt"',
+        '', 'X'.repeat(1024 * 1024), '--part(1)', 'Content-Type: text/plain', '', 'Invoice total: 42.', '--part(1)--',
+    ].join('\r\n')
+    const full = await PostalMime.parse(raw)
+    const preview = await mimePreview(stream(raw), 200)
+    const mail = await PostalMime.parse(preview.bytes)
+    expect(full.text).toBe('Invoice total: 42.')
+    expect(mail.text).toBe(full.text)
+    expect(mail.attachments[0]?.filename).toBe('notes(1).txt')
+    expect(mail.attachments[0]?.content).toHaveProperty('byteLength', 0)
+    expect(preview.truncated).toBe(false)
+})
+
 it.each([
     ['mixed', ['Content-Type: message/rfc822', 'Content-Disposition: inline', 'Content-Transfer-Encoding: 8bit']],
     ['mixed', ['Content-Type: message/rfc822']],
+    ['mixed', ['Content-Type: message/rfc822', 'Content-Disposition: inline(note)', 'Content-Transfer-Encoding: 8(note)bit']],
     ['digest', []],
 ] as const)('keeps inline forwarded mail in multipart/%s while skipping nested file contents', async (subtype, wrapper) => {
     const raw = [
@@ -30,6 +57,7 @@ it.each([
 it.each([
     ['Content-Disposition: attachment; filename="invoice.eml"', 'Subject: invoice\r\n\r\nInvoice total: 42.'],
     ['Content-Transfer-Encoding: base64', btoa('Subject: invoice\r\n\r\nInvoice total: 42.')],
+    ['Content-Transfer-Encoding: (encoded) base64', btoa('Subject: invoice\r\n\r\nInvoice total: 42.')],
     ['Content-Transfer-Encoding: quoted-printable', 'Subject: invoice\r\n\r\nInvoice total: 42.'],
 ])('drops the enclosed message payload for %s', async (header, payload) => {
     const raw = ['Content-Type: message/rfc822', header, '', payload].join('\r\n')
