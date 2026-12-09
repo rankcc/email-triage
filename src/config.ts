@@ -52,7 +52,9 @@ export const BUILT_INS = ['tag', 'from', 'sender_domain', 'subject', 'to'] as co
 // Tag names go into the X-Triage header and the model's enum, so they stay short and plain
 const NAME = /^[a-z][a-z0-9_-]{0,31}$/
 const PARAM = /^[a-z][a-z0-9_]{0,31}$/
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MAILBOX_ATOM = /^[^\s\p{Cc}\p{Cs}()<>\[\]:;@\\,."]+$/u
+const QUOTED_LOCAL = /^"(?:[^"\\\p{Cc}\p{Cs}]|\\[\x20-\x7e])*"$/u
+const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
 export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 // HTTP's token characters (RFC 9110); fetch rejects any other name on every run
@@ -144,6 +146,26 @@ function readLlm(value: unknown): LlmConfig {
     return llm
 }
 
+function isForwardAddress(address: string): boolean {
+    const at = address.lastIndexOf('@')
+    if (at <= 0) return false
+    const local = address.slice(0, at)
+    const localBytes = new TextEncoder().encode(local).length
+    if (localBytes > 64 || !(QUOTED_LOCAL.test(local) || local.split('.').every(atom => MAILBOX_ATOM.test(atom)))) return false
+
+    let domain = address.slice(at + 1)
+    if (!domain.includes('.') || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return false
+    // The DNS label limit applies to the ASCII form of internationalized domains.
+    if (/[^\x00-\x7f]/.test(domain) || /(?:^|\.)xn--/i.test(domain)) {
+        try {
+            domain = new URL('https://' + domain).hostname
+        } catch {
+            return false
+        }
+    }
+    return localBytes + 1 + domain.length <= 254 && domain.split('.').every(label => DOMAIN_LABEL.test(label))
+}
+
 function readActions(value: unknown): Map<string, { action: Action; placeholders: Placeholders }> {
     const actions = new Map<string, { action: Action; placeholders: Placeholders }>()
     if (value === undefined) return actions
@@ -156,7 +178,8 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 
         if (entry.type === 'forward') {
             onlyKeys(entry, ['type', 'to'], where)
-            if (typeof entry.to !== 'string' || !EMAIL.test(entry.to)) fail(`${where}.to must be an email address`)
+            if (typeof entry.to === 'string' && entry.to.endsWith(',')) fail(`${where}.to must be an email address without a trailing comma`)
+            if (typeof entry.to !== 'string' || !isForwardAddress(entry.to)) fail(`${where}.to must be an email address`)
             actions.set(name, { action: { name, type: 'forward', to: entry.to }, placeholders: new Map() })
         } else if (entry.type === 'webhook') {
             onlyKeys(entry, ['type', 'url', 'headers', 'body'], where)
