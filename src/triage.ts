@@ -1,6 +1,5 @@
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import { APIError as OpenAIAPIError } from 'openai'
-import { mimePreview } from './mime-preview'
 import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
@@ -45,11 +44,9 @@ export interface IncomingMail extends Forwardable {
     to: string
     headers: Headers
     raw: ReadableStream<Uint8Array>
-    rawSize: number
 }
 
 const MAX_HEADER_TEXT = 200
-const FULL_PARSE_BYTES = 1024 * 1024
 const TRIAGE_HEADERS = ['x-triage', 'x-triage-reason']
 
 interface FallbackDiagnostic {
@@ -78,9 +75,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     let verdict: Verdict | undefined
     let diagnostic: FallbackDiagnostic | undefined
     try {
-        const preview = message.rawSize > FULL_PARSE_BYTES ? await mimePreview(message.raw, config.llm.maxBodyChars) : undefined
-        mail = await readMail(preview?.bytes ?? message.raw, message)
-        if (preview?.truncated) mail.bodyTruncated = true
+        mail = await readMail(message.raw, message)
         const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
         const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
         verdict = readVerdict(answer, config, shown)

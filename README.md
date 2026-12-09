@@ -101,7 +101,6 @@ display name and address) and includes up to 16 attachment names of up to 128 un
   for safety reasons is retried on another model. A model without a fallback just runs alone.
 - OpenAI requests set `store: false`.
 - Anthropic has 60 seconds in total, including any retry delay. OpenAI has 60 seconds per attempt and retries a timed-out attempt once.
-- For messages over 1 MiB, the worker scans MIME parts as they arrive. It keeps attachment names and bounded plain-text and HTML previews for classification. The original message is forwarded in full. If the MIME structure exceeds the preview limits (128 KiB of headers and delimiters or 256 parts), the default actions run.
 
 ### `[actions.<name>]`
 

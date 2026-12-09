@@ -81,7 +81,6 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
             from: 'a@example.org',
             to: 'me@example.net',
             raw: stream(mime()),
-            rawSize: 100,
             headers: new Headers(),
             canBeForwarded: true,
             setReject: () => {},

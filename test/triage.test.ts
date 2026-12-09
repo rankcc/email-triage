@@ -14,7 +14,6 @@ function incoming(fail?: string) {
         to: 'me@example.net',
         headers: new Headers(),
         raw: stream(mime()),
-        rawSize: new TextEncoder().encode(mime()).length,
         async forward(to: string, headers?: Headers) {
             if (to === fail) throw new Error('destination address is not verified')
             forwards.push({ to, headers: Object.fromEntries(headers ?? []) })
@@ -73,7 +72,6 @@ describe('triage in route mode', () => {
             'Content-Type: text/html', '', '<b>HTML alternative</b>', '--alt--', '--parts--',
         ].join('\r\n')
         message.raw = stream(raw)
-        message.rawSize = raw.length
         const net = network(OTP)
         await triage(message, ENV, config(), deps(net.fetch).deps)
         expect(net.prompts[0]).toContain('Your code is 482913.')

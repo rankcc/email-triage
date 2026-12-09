@@ -17,7 +17,6 @@ export interface Mail {
     date: string
     body: string
     bodyType: 'text/plain' | 'text/html'
-    bodyTruncated?: boolean
     attachments: string[]
     auth: Auth | null
 }
