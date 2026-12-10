@@ -36,7 +36,7 @@ refusal, an answer naming no tag), the message gets the default tag.
 
 Email Routing can add fields to a forwarded message but not remove any. A message that arrives with
 its own `X-Triage` or `X-Triage-Reason` keeps them next to the Worker's, so a filter on these fields
-can be fooled. Such messages are logged with `forged_headers`.
+can be fooled.
 
 ## Configuration
 
@@ -184,7 +184,6 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `forwarded` | The destinations the message was forwarded to |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
-| `forged_headers` | The triage fields the message arrived with |
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
 | `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
@@ -194,7 +193,7 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 A message Cloudflare marks as unforwardable logs `unforwardable` as its `message`, with `sender_domain`
 and the notification's `webhooks` entry: a warning when the notification was sent, an error otherwise.
 
-The level is error when a forward failed, warning on a fallback, forged triage fields or a webhook
+The level is error when a forward failed, warning on a fallback or a webhook
 that was not sent, and info otherwise. `observability` is on in `wrangler.jsonc`, so Cloudflare keeps these in
 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 

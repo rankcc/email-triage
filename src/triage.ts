@@ -19,8 +19,6 @@ export interface LogEntry {
     forwarded?: string[]
     failed_to?: string
     webhooks?: WebhookResult[]
-    // Triage fields the mail arrived with, which the forwarded copy keeps next to ours
-    forged_headers?: string[]
     fallback?: FallbackDiagnostic['fallback']
     provider_status?: number
     error?: 'forward_failed' | 'action_failed'
@@ -50,7 +48,6 @@ export interface IncomingMail extends Forwardable {
 const MAX_HEADER_TEXT = 200
 const MAX_PARSE_BYTES = 20 * 1024 * 1024
 const MAX_DETAIL = 200
-const TRIAGE_HEADERS = ['x-triage', 'x-triage-reason']
 
 interface FallbackDiagnostic {
     fallback: 'provider_error' | 'invalid_verdict' | 'triage_error' | 'message_too_large'
@@ -93,8 +90,6 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const tag = verdict?.tag ?? config.default
     const by = verdict === undefined ? 'fallback' : 'llm'
 
-    // forward() adds fields but cannot remove the sender's, so a forged copy can only be reported
-    const forged = TRIAGE_HEADERS.filter((name) => message.headers.has(name))
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}` }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
@@ -112,7 +107,6 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         by,
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
-        ...(forged.length > 0 && { forged_headers: forged }),
         ...diagnostic,
         ms: deps.now() - started,
     })
@@ -130,7 +124,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         }
         throw caught
     }
-    const troubled = diagnostic !== undefined || forged.length > 0 || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
+    const troubled = diagnostic !== undefined || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
     deps.log(troubled ? 'warn' : 'info', entry(outcome))
 }
 
