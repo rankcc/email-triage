@@ -9,7 +9,7 @@ default = "important"
 provider = "anthropic"
 model = "claude-opus-5-5"
 effort = "low"
-context = "I read the Rust newsletter."
+prompt = "I read the Rust newsletter."
 
 [actions.main]
 type = "forward"
@@ -67,7 +67,7 @@ describe('parseConfig', () => {
             provider: 'anthropic',
             model: 'claude-opus-5-5',
             effort: 'low',
-            context: 'I read the Rust newsletter.',
+            prompt: 'I read the Rust newsletter.',
             maxBodyChars: 20_000,
         })
         expect(config.tags.map((tag) => tag.name)).toEqual(['otp', 'ad', 'important'])
@@ -90,7 +90,7 @@ describe('parseConfig', () => {
     })
 
     it('leaves out the optional llm settings, with the body limit defaulted', () => {
-        const config = parseConfig(edit('effort = "low"\ncontext = "I read the Rust newsletter."\n', ''))
+        const config = parseConfig(edit('effort = "low"\nprompt = "I read the Rust newsletter."\n', ''))
         expect(config.llm).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', maxBodyChars: 20_000 })
     })
 
@@ -127,7 +127,7 @@ describe('parseConfig', () => {
 
     describe('llm', () => {
         it('requires the section', () => {
-            const source = edit('[llm]\nprovider = "anthropic"\nmodel = "claude-opus-5-5"\neffort = "low"\ncontext = "I read the Rust newsletter."\n', '')
+            const source = edit('[llm]\nprovider = "anthropic"\nmodel = "claude-opus-5-5"\neffort = "low"\nprompt = "I read the Rust newsletter."\n', '')
             expect(failure(source)).toBe('llm is required')
         })
 
@@ -143,6 +143,12 @@ describe('parseConfig', () => {
             )
             const openai = edit('effort = "low"', 'effort = "minimal"', edit('provider = "anthropic"', 'provider = "openai"'))
             expect(parseConfig(openai).llm.effort).toBe('minimal')
+        })
+
+        it('takes the prompt as a string, under that name only', () => {
+            expect(parseConfig(VALID).llm.prompt).toBe('I read the Rust newsletter.')
+            expect(failure(edit('prompt = "I read the Rust newsletter."', 'prompt = ["a"]'))).toBe('llm.prompt must be a string')
+            expect(failure(edit('prompt = "I read the Rust newsletter."', 'context = "x"'))).toBe('llm: unknown key "context"')
         })
 
         it('takes only a positive whole body limit', () => {

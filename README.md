@@ -19,7 +19,7 @@ each through its official SDK with structured JSON output.
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
    the plain-text body when it contains text, otherwise it gets the HTML markup. It is not told the
    SPF, DKIM or DMARC results, so a tag should not depend on a sender being who it claims to be.
-2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
+2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
@@ -52,6 +52,7 @@ default = "inbox"
 provider = "anthropic"
 model = "claude-opus-5-5"
 effort = "low"
+prompt = 'If no tag clearly fits, choose "inbox".'
 
 [actions.inbox]
 type = "forward"
@@ -80,7 +81,7 @@ actions = ["inbox"]
 | Key | Required | Meaning |
 |---|---|---|
 | `mode` | yes | `tag`: label every message with its tag but run only the default tag's actions. `route`: run each tag's own actions. Start with `tag` and read the labels for a while |
-| `default` | yes | The tag for messages no other tag fits, and for every message the model fails to decide |
+| `default` | yes | The tag for every message the model fails to decide, and the one whose actions run in `tag` mode. The model is not told which tag this is; say so in `prompt` if it should know |
 | `unforwardable_webhook` | no | Name of the webhook to notify when Cloudflare marks a message as unforwardable |
 
 ### `[llm]`
@@ -90,7 +91,7 @@ actions = ["inbox"]
 | `provider` | yes | `anthropic` (key in the `ANTHROPIC_API_KEY` secret) or `openai` (`OPENAI_API_KEY`) |
 | `model` | yes | The model ID, e.g. `claude-opus-5-5` |
 | `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
-| `context` | no | A few lines about the recipient, added to the prompt, e.g. which senders always matter |
+| `prompt` | no | Your own instructions to the model, placed after the tag list as written: which tag takes mail that fits none, which senders always matter. A `"""` string can span lines |
 | `max_body_chars` | no | How much of the body the model sees, including markup for HTML, default 20000. A longer body is cut, and the prompt says so |
 
 The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's

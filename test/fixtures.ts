@@ -9,7 +9,7 @@ default = "important"
 provider = "anthropic"
 model = "claude-opus-5-5"
 effort = "low"
-context = "I read the Rust newsletter."
+prompt = "I read the Rust newsletter."
 max_body_chars = 200
 
 [actions.main]

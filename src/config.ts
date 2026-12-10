@@ -9,7 +9,8 @@ export interface LlmConfig {
     provider: Provider
     model: string
     effort?: string
-    context?: string
+    // The deployment's own instructions, placed in the system prompt as written
+    prompt?: string
     maxBodyChars: number
 }
 
@@ -134,7 +135,7 @@ export function parseConfig(source: string): Config {
 function readLlm(value: unknown): LlmConfig {
     if (value === undefined) fail('llm is required')
     if (!isTable(value)) fail('llm must be a table')
-    onlyKeys(value, ['provider', 'model', 'effort', 'context', 'max_body_chars'], 'llm')
+    onlyKeys(value, ['provider', 'model', 'effort', 'prompt', 'max_body_chars'], 'llm')
 
     const provider = value.provider
     if (provider !== 'anthropic' && provider !== 'openai') fail('llm.provider must be "anthropic" or "openai"')
@@ -147,9 +148,9 @@ function readLlm(value: unknown): LlmConfig {
         }
         llm.effort = value.effort
     }
-    if (value.context !== undefined) {
-        if (typeof value.context !== 'string') fail('llm.context must be a string')
-        llm.context = value.context
+    if (value.prompt !== undefined) {
+        if (typeof value.prompt !== 'string') fail('llm.prompt must be a string')
+        if (value.prompt.trim() !== '') llm.prompt = value.prompt.trim()
     }
     if (value.max_body_chars !== undefined) {
         if (typeof value.max_body_chars !== 'number' || !Number.isInteger(value.max_body_chars) || value.max_body_chars < 1) {

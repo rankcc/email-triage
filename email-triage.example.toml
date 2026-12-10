@@ -5,14 +5,15 @@
 # way. "route": run each tag's own actions. Start with "tag" and read the labels a while.
 mode = "tag"
 
-# The tag for mail no other tag fits, and for every mail the model fails to decide
+# The tag for every mail the model fails to decide, and the one whose actions run in "tag" mode
 default = "inbox"
 
 [llm]
 provider = "anthropic"            # or "openai"
 model = "claude-opus-5-5"
 effort = "low"                    # sorting mail takes little thinking
-# context = "Mail from my bank is always important."
+# Your own instructions to the model, placed after the tag list as written
+prompt = 'If no tag clearly fits, choose "inbox". Mail from my bank is never a promotion.'
 # max_body_chars = 20000
 
 # Actions are what tags do. Forward destinations must be verified in Email Routing.
