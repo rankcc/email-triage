@@ -157,6 +157,16 @@ describe('runActions', () => {
             expect(outcome.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'the url is not https' }])
             expect(requests).toHaveLength(0)
         })
+
+        it('on a url from the environment that includes a username or password', async () => {
+            const { message } = fakeMessage()
+            const { fetch, requests } = fakeFetch()
+            const action: Action = { ...SMS, url: '${NOTIFY_URL}' }
+            const env = { ...ENV, NOTIFY_URL: 'https://user:pass@notify.example.com/hook' }
+            const outcome = await runActions([MAIN, action], { message, headers: HEADERS, values: VALUES, env, fetch })
+            expect(outcome.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'the url includes a username or password' }])
+            expect(requests).toHaveLength(0)
+        })
     })
 })
 

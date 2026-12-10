@@ -295,6 +295,16 @@ describe('parseConfig', () => {
             expect(failure(broken)).toBe('actions.sms.url must be an https URL')
         })
 
+        // fetch sends nothing for them, so the webhook would post without its credentials
+        it.each([
+            'https://user:pass@notify.example.com/webhook',
+            'https://token@notify.example.com/webhook',
+            'https://${NOTIFY_USER}:${NOTIFY_TOKEN}@notify.example.com/webhook',
+        ])('rejects a username or password in the url: %s', (url) => {
+            const source = edit('url = "https://notify.example.com/webhook?channels=voice"', `url = "${url}"`)
+            expect(failure(source)).toBe('actions.sms.url must not include a username or password; send them in headers')
+        })
+
         it('admits an environment reference in the port', () => {
             const source = edit('notify.example.com/webhook', 'notify.example.com:${PORT}/webhook')
             expect(() => parseConfig(source)).not.toThrow()

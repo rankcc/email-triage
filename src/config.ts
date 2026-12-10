@@ -191,8 +191,10 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
     wholeRefs(entry.url, `${where}.url`)
     // A reference at the start can supply the entire URL. Elsewhere "1" stands in for it, being
     // valid as a host, a port and a path. The expanded value is checked again before sending.
-    if (entry.url.search(ENV_REF) !== 0 && !isHttps(entry.url.replaceAll(ENV_REF, '1'))) {
-        fail(`${where}.url must be an https URL`)
+    if (entry.url.search(ENV_REF) !== 0) {
+        const url = entry.url.replaceAll(ENV_REF, '1')
+        if (!isHttps(url)) fail(`${where}.url must be an https URL`)
+        if (hasCredentials(url)) fail(`${where}.url must not include a username or password; send them in headers`)
     }
 
     const headers: [string, string][] = []
@@ -302,6 +304,13 @@ function noPlaceholders(text: string, where: string): void {
 
 function wholeRefs(text: string, where: string): void {
     if (BROKEN_REF.test(text)) fail(`${where}: "\${" must begin a reference such as \${NAME}, named with letters, digits and _`)
+}
+
+// For a url that parses. fetch sends nothing for a username or password in it, so a webhook
+// would post without its credentials.
+export function hasCredentials(url: string): boolean {
+    const { username, password } = new URL(url)
+    return username !== '' || password !== ''
 }
 
 export function isHttps(url: string): boolean {

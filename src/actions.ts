@@ -1,4 +1,4 @@
-import { type Action, isHeaderValue, isHttps, type WebhookAction } from './config'
+import { type Action, hasCredentials, isHeaderValue, isHttps, type WebhookAction } from './config'
 import type { Fetch } from './llm'
 import { expandEnv, MissingEnv, render } from './template'
 
@@ -64,6 +64,7 @@ export async function postWebhook(action: WebhookAction, { values, env, fetch }:
         const url = expandEnv(action.url, env)
         if (!URL.canParse(url)) return failed('the url is not valid')
         if (!isHttps(url)) return failed('the url is not https')
+        if (hasCredentials(url)) return failed('the url includes a username or password')
         const headers = new Headers()
         for (const [name, value] of Object.entries(action.headers)) {
             const expanded = expandEnv(value, env)
