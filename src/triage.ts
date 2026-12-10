@@ -20,7 +20,6 @@ export interface LogEntry {
     forwarded?: string[]
     failed_to?: string
     webhooks?: WebhookResult[]
-    dropped?: string[]
     // Triage fields the mail arrived with, which the forwarded copy keeps next to ours
     forged_headers?: string[]
     fallback?: FallbackDiagnostic['fallback']
@@ -84,9 +83,9 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     } else {
         try {
             mail = await readMail(message.raw, message)
-            const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
+            const prompt = buildPrompt(config, mail, deps.nonce())
             const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
-            verdict = readVerdict(answer, config, shown)
+            verdict = readVerdict(answer, config)
         } catch (caught) {
             diagnostic = fallbackDiagnostic(caught)
         }
@@ -118,7 +117,6 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         mode: config.mode,
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
-        ...(verdict !== undefined && verdict.dropped.length > 0 && { dropped: verdict.dropped }),
         ...(forged.length > 0 && { forged_headers: forged }),
         ...diagnostic,
         ms: deps.now() - started,

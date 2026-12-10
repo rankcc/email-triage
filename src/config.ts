@@ -32,7 +32,7 @@ export type Action = ForwardAction | WebhookAction
 export interface Tag {
     name: string
     description: string
-    params: Record<string, { description: string; verbatim: boolean }>
+    params: Record<string, string>
     actions: Action[]
 }
 
@@ -291,17 +291,12 @@ function readParams(value: unknown, where: string): Tag['params'] {
         if (!PARAM.test(name)) fail(`${where}: param ${JSON.stringify(name)} must match ${PARAM}`)
         if ((BUILT_INS as readonly string[]).includes(name)) fail(`${where}: param "${name}" is built in`)
         let description: unknown = spec
-        let verbatim = false
         if (isTable(spec)) {
-            onlyKeys(spec, ['description', 'verbatim'], `${where}.params.${name}`)
+            onlyKeys(spec, ['description'], `${where}.params.${name}`)
             description = spec.description
-            if (spec.verbatim !== undefined) {
-                if (typeof spec.verbatim !== 'boolean') fail(`${where}.params.${name}.verbatim must be a boolean`)
-                verbatim = spec.verbatim
-            }
         }
         if (typeof description !== 'string' || description.trim() === '') fail(`${where}: param "${name}" needs a description`)
-        params[name] = { description, verbatim }
+        params[name] = description
     }
     return params
 }

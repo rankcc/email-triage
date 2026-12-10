@@ -35,7 +35,7 @@ body = { title = "{code} {sender_domain}", level = "high" }
 [[tags]]
 tag = "otp"
 description = "One-time passcodes, sign-in codes and verification links"
-params = { code = { description = "the one-time code", verbatim = true } }
+params = { code = "the one-time code" }
 actions = ["inbox", "sms"]
 
 [[tags]]

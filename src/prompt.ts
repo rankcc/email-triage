@@ -9,22 +9,12 @@ export interface Prompt {
     schema: JsonSchema
 }
 
-export interface Built {
-    prompt: Prompt
-    // Exact excerpts sent to the model, which verbatim values are checked against
-    shown: Pick<Mail, 'subject' | 'body'>
-}
-
 const REASON = 'One short sentence on why the tag fits, in English, without quoting the email.'
 const MAX_FILENAMES = 16
 const MAX_FILENAME_CHARS = 128
 
-export function buildPrompt(config: Config, mail: Mail, nonce: string): Built {
-    const shown = { subject: cut(mail.subject, MAX_HEADER_CHARS), body: cut(mail.body, config.llm.maxBodyChars) }
-    return {
-        prompt: { system: system(config), user: user(mail, shown, nonce), schema: schema(config) },
-        shown,
-    }
+export function buildPrompt(config: Config, mail: Mail, nonce: string): Prompt {
+    return { system: system(config), user: user(mail, config.llm.maxBodyChars, nonce), schema: schema(config) }
 }
 
 // The fixed part of the prompt: how to read the mail and what to answer. Deployments add
@@ -32,8 +22,7 @@ export function buildPrompt(config: Config, mail: Mail, nonce: string): Built {
 function system(config: Config): string {
     const tags = config.tags
         .map((tag) => {
-            const params = Object.entries(tag.params).map(([name, { description, verbatim }]) =>
-                `  - ${name}: ${description}${verbatim ? ' (verbatim)' : ''}\n`)
+            const params = Object.entries(tag.params).map(([name, description]) => `  - ${name}: ${description}\n`)
             return `- ${tag.name}: ${tag.description}\n${params.length > 0 ? `  params:\n${params.join('')}` : ''}`
         })
         .join('')
@@ -50,12 +39,12 @@ function system(config: Config): string {
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
         '- params: extract values from the subject or body in the format described for the chosen tag. ' +
-        'For fields marked (verbatim), copy the value exactly as it is written in the subject or body. ' +
         'Use null for missing values and for params of other tags.\n'
     )
 }
 
-function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): string {
+function user(mail: Mail, maxBodyChars: number, nonce: string): string {
+    const body = cut(mail.body, maxBodyChars)
     const address = cut(mail.from, MAX_HEADER_CHARS)
     const from = mail.fromName === '' ? address : `${cut(mail.fromName, MAX_HEADER_CHARS)} <${address}>`
     const filenames = mail.attachments.slice(0, MAX_FILENAMES).map((name) => cut(name, MAX_FILENAME_CHARS))
@@ -70,7 +59,7 @@ function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): str
         `From: ${from}`,
         `Delivered to: ${cut(mail.to, MAX_HEADER_CHARS)}`,
         `Envelope sender: ${cut(mail.envelopeFrom, MAX_HEADER_CHARS)}`,
-        `Subject: ${subject}`,
+        `Subject: ${cut(mail.subject, MAX_HEADER_CHARS)}`,
         `Date: ${cut(mail.date, MAX_HEADER_CHARS)}`,
         `Attachments: ${filenames.length > 0 ? filenames.join(', ') : 'none'}`,
         `Body format: ${mail.bodyType}`,
@@ -94,7 +83,7 @@ function auth(results: Auth | null): string {
 function schema(config: Config): JsonSchema {
     const params = new Map<string, string[]>()
     for (const tag of config.tags) {
-        for (const [name, { description }] of Object.entries(tag.params)) {
+        for (const [name, description] of Object.entries(tag.params)) {
             params.set(name, [...(params.get(name) ?? []), `For tag ${tag.name}: ${description}`])
         }
     }

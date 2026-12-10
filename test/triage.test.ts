@@ -111,30 +111,17 @@ describe('triage in route mode', () => {
         expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 ' })
         expect(forwards).toHaveLength(1)
     })
-    // The check is against the excerpt the model read, so markup is neither decoded nor skipped
-    it.each([
-        ['kept', 'written out in the text', '482913'],
-        ['kept', 'written out in an attribute', '888888'],
-        ['dropped', 'split by a tag', '654321'],
-        ['dropped', 'written as entities', 'Café'],
-        ['dropped', 'past the cut', '999999'],
-    ])('is %s for an HTML-only value %s', async (outcome, _, code) => {
+    it('sends the extracted code even when HTML tags split its digits', async () => {
         const { message, forwards } = incoming()
         const html = '<p data-ref="888888">Your code is 482913</p><p><b>654</b>321 Caf&eacute;</p>'
         message.raw = stream(mime({ html: html + ' '.repeat(200) + '<p>999999</p>' }))
-        const net = network({ ...OTP, params: { code } })
-        const { deps: d, logs } = deps(net.fetch)
-        await triage(message, ENV, config(), d)
+        const net = network({ ...OTP, params: { code: '654321' } })
+        await triage(message, ENV, config(), deps(net.fetch).deps)
         expect(net.prompts[0]).toContain('Body format: text/html')
         expect(net.prompts[0]).toContain(html)
         expect(net.prompts[0]).not.toContain('999999')
         expect(forwards).toHaveLength(1)
-        if (outcome === 'kept') {
-            expect(net.webhooks[0]?.body).toMatchObject({ title: `${code} ` })
-        } else {
-            expect(net.webhooks).toHaveLength(0)
-            expect(logs[0]![1].dropped).toEqual(['code'])
-        }
+        expect(net.webhooks[0]?.body).toMatchObject({ title: '654321 ' })
     })
     it("acts on the model's tag: forwards with headers, posts the webhook and logs a summary", async () => {
         const { message, forwards } = incoming()
@@ -184,16 +171,16 @@ describe('triage in route mode', () => {
         expect(net.webhooks).toEqual([])
     })
 
-    it('skips a webhook when the model gave a value the mail does not contain, and warns', async () => {
+    it('skips a webhook when the model leaves a required value empty, and warns', async () => {
         const { message, forwards } = incoming()
-        const net = network({ ...OTP, params: { code: '111111' } })
+        const net = network({ ...OTP, params: { code: null } })
         const { deps: d, logs } = deps(net.fetch)
         await triage(message, ENV, config(), d)
 
         expect(forwards.map((forward) => forward.to)).toEqual(['me@example.com'])
         expect(net.webhooks).toEqual([])
         expect(logs[0]![0]).toBe('warn')
-        expect(logs[0]![1]).toMatchObject({ dropped: ['code'], webhooks: [{ name: 'sms', status: 'skipped', error: 'no value for {code}' }] })
+        expect(logs[0]![1]).toMatchObject({ webhooks: [{ name: 'sms', status: 'skipped', error: 'no value for {code}' }] })
     })
 
     it('keeps an ASCII reason as plain text on one line, cut to 200 characters', async () => {

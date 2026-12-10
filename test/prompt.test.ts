@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { buildPrompt } from '../src/prompt'
-import { readVerdict } from '../src/verdict'
 import { config, MAIL, TOML } from './fixtures'
 
 const NONCE = 'EMAIL-0000'
 
 describe('buildPrompt', () => {
     describe('the system prompt', () => {
-        const { system } = buildPrompt(config(), MAIL, NONCE).prompt
+        const { system } = buildPrompt(config(), MAIL, NONCE)
 
         it('lists each tag with its description and params', () => {
-            expect(system).toContain('- otp: One-time codes and sign-in links\n  params:\n  - code: the verification code (verbatim)\n')
+            expect(system).toContain('- otp: One-time codes and sign-in links\n  params:\n  - code: the verification code\n')
             expect(system).toContain('- ad: Marketing and promotions\n')
             expect(system).toContain('- important: Everything else\n')
         })
@@ -26,13 +25,13 @@ describe('buildPrompt', () => {
         it("carries the deployment's context, and leaves the section out without one", () => {
             expect(system).toContain('About the person:\nI read the Rust newsletter.')
             const bare = buildPrompt(config(TOML.replace('context = "I read the Rust newsletter."\n', '')), MAIL, NONCE)
-            expect(bare.prompt.system).not.toContain('About the person')
+            expect(bare.system).not.toContain('About the person')
         })
     })
 
     describe('the user message', () => {
         it("keeps the receiving server's facts outside the email and the email between nonce lines", () => {
-            const { user } = buildPrompt(config(), MAIL, NONCE).prompt
+            const { user } = buildPrompt(config(), MAIL, NONCE)
             expect(user).toBe(
                 [
                     'Sender authentication by the receiving server: SPF (MAIL FROM) pass, DMARC pass',
@@ -56,70 +55,51 @@ describe('buildPrompt', () => {
 
         it('says when authentication results are missing, and lists attachments', () => {
             const mail = { ...MAIL, fromName: '', auth: null, attachments: ['a.pdf', 'b.png'] }
-            const { user } = buildPrompt(config(), mail, NONCE).prompt
+            const { user } = buildPrompt(config(), mail, NONCE)
             expect(user).toContain('Sender authentication by the receiving server: unavailable')
             expect(user).toContain('From: noreply@github.com\n')
             expect(user).toContain('Attachments: a.pdf, b.png\n')
         })
 
         it('reports missing results within a field', () => {
-            const { user } = buildPrompt(config(), { ...MAIL, auth: {} }, NONCE).prompt
+            const { user } = buildPrompt(config(), { ...MAIL, auth: {} }, NONCE)
             expect(user).toContain('SPF (MAIL FROM) unavailable, DMARC none')
         })
 
         it('cuts a long body at the limit and says so, outside the email', () => {
             const body = 'x'.repeat(250)
-            const built = buildPrompt(config(), { ...MAIL, body }, NONCE)
-            expect(built.prompt.user).toContain(`\n${'x'.repeat(200)}\n${NONCE}\nThe body was cut: the first 200 of 250 characters are shown.`)
-            expect(built.shown).toEqual({ subject: MAIL.subject, body: 'x'.repeat(200) })
+            const { user } = buildPrompt(config(), { ...MAIL, body }, NONCE)
+            expect(user).toContain(`\n${'x'.repeat(200)}\n${NONCE}\nThe body was cut: the first 200 of 250 characters are shown.`)
         })
 
         it('does not split a character made of two UTF-16 units', () => {
             const body = `${'x'.repeat(199)}😀tail`
-            const built = buildPrompt(config(), { ...MAIL, body }, NONCE)
-            expect(built.shown.body.endsWith('x')).toBe(true)
-            expect(built.shown.body).not.toContain('\ud83d')
+            const { user } = buildPrompt(config(), { ...MAIL, body }, NONCE)
+            expect(user).toContain(`\n${'x'.repeat(199)}\n${NONCE}`)
         })
     })
 
-    it('shows the subject and body it sent, for checking extracted values', () => {
-        expect(buildPrompt(config(), MAIL, NONCE).shown).toEqual({ subject: MAIL.subject, body: MAIL.body })
-    })
-
-    it('bounds metadata independently of the body and only accepts visible subject text', () => {
+    it('bounds metadata independently of the body', () => {
         const long = 'x'.repeat(512) + 'outside-the-limit'
         const attachments = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0') + 'a'.repeat(140))
         const mail = { ...MAIL, subject: long, fromName: long, from: long, to: long, envelopeFrom: long, date: long, attachments }
-        const { prompt, shown } = buildPrompt(config(), mail, NONCE)
+        const prompt = buildPrompt(config(), mail, NONCE)
         expect(prompt.user.includes('outside-the-limit')).toBe(false)
         expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(name => name.slice(0, 128)).join(', ') + ', and 4 more\n')
-        expect(shown).toEqual({ subject: 'x'.repeat(512), body: MAIL.body })
-        const answer = JSON.stringify({ tag: 'otp', params: { code: 'outside-the-limit' } })
-        expect(readVerdict(answer, config(), shown).dropped).toEqual(['code'])
+        expect(prompt.user).toContain(`Subject: ${'x'.repeat(512)}\n`)
     })
 
-    it('accepts a multiline value only if it occurs within one shown field', () => {
-        const { shown } = buildPrompt(config(), { ...MAIL, subject: 'ABC', body: '123\n456' }, NONCE)
-        const extract = (code: string) => readVerdict(JSON.stringify({ tag: 'otp', params: { code } }), config(), shown)
-        expect(extract('ABC\n123').dropped).toEqual(['code'])
-        expect(extract('123\n456').params).toEqual({ code: '123\n456' })
-        expect(extract('ABC').params).toEqual({ code: 'ABC' })
-    })
-
-    it.each(['"amount in GBP"', '{ description = "amount in GBP" }', '{ description = "amount in GBP", verbatim = false }'])(
-        'accepts a normalized amount alongside a verbatim code with amount = %s', (amount) => {
+    it.each(['"amount in GBP"', '{ description = "amount in GBP" }'])(
+        'includes the requested extraction format when amount = %s', (amount) => {
             const cfg = config(TOML.replace('params = { code', `params = { amount = ${amount}, code`))
-            const { prompt, shown } = buildPrompt(cfg, { ...MAIL, body: 'Total: £25' }, NONCE)
+            const prompt = buildPrompt(cfg, { ...MAIL, body: 'Total: £25' }, NONCE)
             expect(prompt.system).toContain('amount: amount in GBP\n')
-            const result = readVerdict(JSON.stringify({ tag: 'otp', params: { amount: 'GBP 25', code: '0000' } }), cfg, shown)
-            expect(result.params).toEqual({ amount: 'GBP 25' })
-            expect(result.dropped).toEqual(['code'])
         },
     )
 
     describe('the output schema', () => {
         it('allows only the configured tags and every param, each null or a string', () => {
-            const { schema } = buildPrompt(config(), MAIL, NONCE).prompt
+            const { schema } = buildPrompt(config(), MAIL, NONCE)
             expect(schema).toEqual({
                 type: 'object',
                 properties: {
@@ -141,7 +121,7 @@ describe('buildPrompt', () => {
 
         it('describes a param that several tags share once per tag', () => {
             const source = TOML.replace('description = "Marketing and promotions"', 'description = "Marketing"\nparams = { code = "the coupon code" }')
-            const { schema } = buildPrompt(config(source), MAIL, NONCE).prompt
+            const { schema } = buildPrompt(config(source), MAIL, NONCE)
             expect(schema).toMatchObject({
                 properties: { params: { properties: { code: { description: 'For tag otp: the verification code. For tag ad: the coupon code' } } } },
             })
@@ -149,7 +129,7 @@ describe('buildPrompt', () => {
 
         it('has no params when no tag declares any', () => {
             const source = TOML.replace(/^params = .*\nactions = \["main", "sms"\]/m, 'actions = ["main"]').replace(/\[actions\.sms\]\n(?:.+\n)+/, '')
-            const { schema } = buildPrompt(config(source), MAIL, NONCE).prompt
+            const { schema } = buildPrompt(config(source), MAIL, NONCE)
             expect(schema).toMatchObject({ required: ['reason', 'tag'] })
             expect(Object.keys(schema.properties as object)).toEqual(['reason', 'tag'])
         })

@@ -75,7 +75,7 @@ describe('parseConfig', () => {
 
         const otp = config.tags[0]!
         expect(otp.description).toBe('One-time codes')
-        expect(otp.params).toEqual({ code: { description: 'the verification code', verbatim: false } })
+        expect(otp.params).toEqual({ code: 'the verification code' })
         expect(otp.actions).toEqual([
             { name: 'main', type: 'forward', to: 'me@example.com' },
             {
@@ -169,8 +169,8 @@ describe('parseConfig', () => {
             expect(() => parseConfig(edit('{code}', '{tag}', tag))).not.toThrow()
         })
 
-        it('requires a boolean verbatim option', () => {
-            expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = "no" }'))).toMatch(/verbatim.*boolean/)
+        it('rejects unsupported options on extraction fields', () => {
+            expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = true }'))).toMatch(/unknown key/)
         })
         it('requires at least one', () => {
             const source = 'mode = "tag"\ndefault = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'

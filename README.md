@@ -26,9 +26,8 @@ each through its official SDK with structured JSON output.
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. Receiver authentication results
    sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
-3. **Check.** The tag must be one of yours. A field with `verbatim = true` must appear word for word
-   in the subject or the body excerpt sent to the model. HTML is checked as written, so a value split
-   by a tag or written with entities is dropped. Other fields can use the format in their description.
+3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
+   configured on that tag. Each field's description tells the model which format to return.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
@@ -71,7 +70,7 @@ body = { title = "{code} {sender_domain}", level = "high" }
 [[tags]]
 tag = "otp"
 description = "One-time passcodes, sign-in codes and verification links"
-params = { code = { description = "the one-time code", verbatim = true } }
+params = { code = "the one-time code" }
 actions = ["inbox", "sms"]
 
 [[tags]]
@@ -132,7 +131,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   message was delivered to) and the params of the tag. The header values are cut at 512 UTF-16
   units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
-- A webhook whose body needs a param the model left empty, or that was dropped, is skipped.
+- A webhook whose body needs a param the model left empty is skipped.
 - Redirects count as failures. Each webhook has 10 seconds.
 
 ### `[[tags]]`
@@ -152,7 +151,6 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - An action that no tag lists (and `unforwardable_webhook` does not name) is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
 - A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
-  Set `verbatim = true` on individual fields that require an exact match, as in the code example above.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill. In tag mode, a default webhook
   handling multiple tags can use built-in placeholders only.
@@ -189,7 +187,6 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `forwarded` | The destinations the message was forwarded to |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
-| `dropped` | Params the model filled with text that is not in the message |
 | `forged_headers` | The triage fields the message arrived with |
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
