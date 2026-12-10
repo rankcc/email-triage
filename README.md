@@ -86,7 +86,8 @@ actions = ["inbox"]
 | `error_actions` | no | Action names to run when a message was not delivered: a forward failed, or Cloudflare will not forward it. Webhooks only |
 
 To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
-labelled in `X-Triage`. Add the other actions once the labels look right.
+labelled in `X-Triage`. Add the other actions once the labels look right; an action no tag lists
+yet can stay in the file.
 
 ### `[llm]`
 
@@ -152,7 +153,6 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - A `${` that does not begin a `${VAR}`, or a near miss of a placeholder such as `{Code}`, is an error
   instead of being sent as written.
-- An action that neither a tag nor `error_actions` lists is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action;
   only a message Cloudflare will not forward is rejected.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.

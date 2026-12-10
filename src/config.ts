@@ -103,12 +103,6 @@ export function parseConfig(source: string): Config {
     if (defaultTag === undefined) fail(`default_tag: no tag ${JSON.stringify(root.default_tag)}`)
 
     const errorActions = readErrorActions(root.error_actions, actions)
-
-    // An action nothing runs is usually one left out of a list, which would otherwise pass in silence
-    const used = new Set<Action>([...tags.flatMap((tag) => tag.actions), ...errorActions])
-    for (const [name, { action }] of actions) {
-        if (!used.has(action)) fail(`actions.${name} is not used by any tag or by error_actions`)
-    }
     return { defaultTag, errorActions, llm, tags }
 }
 

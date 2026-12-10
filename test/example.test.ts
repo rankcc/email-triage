@@ -11,6 +11,13 @@ describe('config files', () => {
         expect(() => parseConfig(example)).not.toThrow()
     })
 
+    // The trial run its comments describe
+    it('the example is valid with only the inbox in every tag', () => {
+        const trial = example.replaceAll(/^actions = .*$/gm, 'actions = ["inbox"]')
+        const { tags } = parseConfig(trial)
+        expect(tags.map((tag) => tag.actions.map((action) => action.name))).toEqual([['inbox'], ['inbox'], ['inbox']])
+    })
+
     it.skipIf(Object.keys(deployment).length === 0)("the deployment's email-triage.toml is valid", () => {
         for (const source of Object.values(deployment)) expect(() => parseConfig(source)).not.toThrow()
     })

@@ -248,10 +248,6 @@ describe('parseConfig', () => {
             const source = edit('{code} {sender_domain}', '{code} {error}')
             expect(failure(source)).toBe('actions.sms.body.title: {error} is not a built-in placeholder or a param of tag "otp"')
         })
-
-        it('count as a use of the action', () => {
-            expect(failure(withAlert('[]'))).toBe('actions.alert is not used by any tag or by error_actions')
-        })
     })
 
     describe('actions', () => {
@@ -322,8 +318,10 @@ describe('parseConfig', () => {
             expect(failure(source)).toBe('actions.sms.headers: "authorization" is set twice, since header names ignore case')
         })
 
-        it('rejects an action that nothing uses, which is usually one left out of a tag', () => {
-            expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag or by error_actions')
+        // A trial run lists only the inbox in every tag, with the other actions already written
+        it('allows an action that nothing uses yet', () => {
+            const config = parseConfig(edit('actions = ["main", "sms"]', 'actions = ["main"]'))
+            expect(config.tags[0]!.actions.map((action) => action.name)).toEqual(['main'])
         })
 
         it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {
