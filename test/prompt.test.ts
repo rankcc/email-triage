@@ -92,7 +92,7 @@ describe('buildPrompt', () => {
         const mail = { ...MAIL, subject: long, fromName: long, from: long, to: long, envelopeFrom: long, date: long, attachments }
         const { prompt, shown } = buildPrompt(config(), mail, NONCE)
         expect(prompt.user.includes('outside-the-limit')).toBe(false)
-        expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(name => name.slice(0, 128)).join(', ') + '\n')
+        expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(name => name.slice(0, 128)).join(', ') + ', and 4 more\n')
         expect(shown).toEqual({ subject: 'x'.repeat(512), body: MAIL.body })
         const answer = JSON.stringify({ tag: 'otp', params: { code: 'outside-the-limit' } })
         expect(readVerdict(answer, config(), shown).dropped).toEqual(['code'])

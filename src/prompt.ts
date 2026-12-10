@@ -60,6 +60,8 @@ function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): str
     const address = cut(mail.from, MAX_HEADER_CHARS)
     const from = mail.fromName === '' ? address : `${cut(mail.fromName, MAX_HEADER_CHARS)} <${address}>`
     const filenames = mail.attachments.slice(0, MAX_FILENAMES).map((name) => cut(name, MAX_FILENAME_CHARS))
+    // The file that matters may be past the limit, so the model is told the list is not whole
+    if (mail.attachments.length > MAX_FILENAMES) filenames.push(`and ${mail.attachments.length - MAX_FILENAMES} more`)
     const lines = [
         `Sender authentication by the receiving server: ${cut(auth(mail.auth), MAX_HEADER_CHARS)}`,
         '',
