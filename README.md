@@ -190,6 +190,9 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
 | `ms` | Time taken |
 
+A message Cloudflare marks as unforwardable logs `unforwardable` as its `message`, with `sender_domain`
+and the notification's `webhooks` entry: a warning when the notification was sent, an error otherwise.
+
 The level is error when a forward failed, warning on a fallback, forged triage fields or a webhook
 that was not sent, and info otherwise. `observability` is on in `wrangler.jsonc`, so Cloudflare keeps these in
 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).

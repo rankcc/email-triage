@@ -33,18 +33,23 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
                 expect(JSON.parse(String(init?.body))).toEqual({ subject: 'Café', sender: 'hello@example.org', domain: 'example.org', recipient: 'me@example.net' })
                 return new Response(null, { status: 204 })
             })
+            const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
             await createWorker(source).email!(message as unknown as ForwardableEmailMessage, env, ctx)
             expect(fetched).toHaveBeenCalledTimes(1)
             expect(message.forward).not.toHaveBeenCalled()
+            expect(warned).toHaveBeenCalledWith({ message: 'unforwardable', sender_domain: 'example.org', webhooks: [{ name: 'notice', status: 'sent' }] })
         })
 
         it.each([false, true])('fails delivery when no notification succeeds (configured=%s)', async (configured) => {
             const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 502 }))
             const message = blocked()
+            const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
             await expect(createWorker(configured ? source : example).email!(message as unknown as ForwardableEmailMessage, env, ctx))
                 .rejects.toThrow('unforwardable')
             expect(fetched).toHaveBeenCalledTimes(configured ? 1 : 0)
             expect(message.forward).not.toHaveBeenCalled()
+            // The sender's domain tells one stuck message from another across the retries
+            expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'unforwardable', sender_domain: 'example.org' }))
         })
 
         it.each(['{tag}', '{code}'])('rejects unavailable notification placeholder %s', placeholder => {

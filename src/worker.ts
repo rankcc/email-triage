@@ -24,14 +24,15 @@ export function createWorker(source: string): ExportedHandler<Env> {
 }
 
 async function handleUnforwardable(message: ForwardableEmailMessage, env: Record<string, unknown>, hook?: WebhookAction): Promise<void> {
+    const { from, subject } = readHeaderMetadata(message.headers)
+    const sender_domain = senderDomain(from)
     if (!hook) {
-        console.error({ message: 'unforwardable' })
+        console.error({ message: 'unforwardable', sender_domain })
         throw new Error('unforwardable')
     }
-    const { from, subject } = readHeaderMetadata(message.headers)
-    const values = { from, sender_domain: senderDomain(from), subject, to: message.to }
+    const values = { from, sender_domain, subject, to: message.to }
     const result = await postWebhook(hook, { values, env, fetch })
-    const entry = { message: 'unforwardable', webhooks: [result] }
+    const entry = { message: 'unforwardable', sender_domain, webhooks: [result] }
     if (result.status !== 'sent') {
         console.error(entry)
         throw new Error('unforwardable_notification_failed')
