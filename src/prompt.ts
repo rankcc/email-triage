@@ -39,8 +39,11 @@ function system(config: Config): string {
         'Answer with JSON:\n' +
         `- reason: ${REASON}\n` +
         '- tag: the tag you chose.\n' +
-        '- params: extract values from the subject or body in the format described for the chosen tag. ' +
-        'Use null for missing values and for params of other tags.\n'
+        // The schema has no params without any, so asking for them would contradict it
+        (config.tags.some((tag) => Object.keys(tag.params).length > 0)
+            ? '- params: extract values from the subject or body in the format described for the chosen tag. ' +
+              'Use null for missing values and for params of other tags.\n'
+            : '')
     )
 }
 

@@ -157,11 +157,18 @@ describe('buildPrompt', () => {
             })
         })
 
-        it('has no params when no tag declares any', () => {
+        // The prompt must not ask for a field the schema then forbids
+        it('has no params, and does not ask for any, when no tag declares one', () => {
             const source = TOML.replace(/^params = .*\nactions = \["main", "sms"\]/m, 'actions = ["main"]').replace(/\[actions\.sms\]\n(?:.+\n)+/, '')
-            const { schema } = buildPrompt(config(source), MAIL, NONCE)
+            const { schema, system } = buildPrompt(config(source), MAIL, NONCE)
             expect(schema).toMatchObject({ required: ['reason', 'tag'] })
             expect(Object.keys(schema.properties as object)).toEqual(['reason', 'tag'])
+            expect(system).not.toContain('params')
+            expect(system.endsWith('- tag: the tag you chose.\n')).toBe(true)
+        })
+
+        it('asks for params when a tag declares one', () => {
+            expect(buildPrompt(config(), MAIL, NONCE).system).toContain('- params: extract values from the subject or body')
         })
     })
 })
