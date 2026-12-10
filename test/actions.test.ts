@@ -110,11 +110,11 @@ describe('runActions', () => {
     })
 
     describe('a failed webhook is reported, not thrown, and others still run', () => {
-        it('rejects an unencodable header from the environment before sending', async () => {
+        it.each(['通知', 'nr_secret\n'])('names the header whose value from the environment is %j, before sending', async (token) => {
             const { message } = fakeMessage()
             const { fetch, requests } = fakeFetch()
-            const result = await runActions([SMS], { message, fetch, headers: HEADERS, values: VALUES, env: { NOTIFY_TOKEN: '通知' } })
-            expect(result.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'request_failed' }])
+            const result = await runActions([SMS], { message, fetch, headers: HEADERS, values: VALUES, env: { NOTIFY_TOKEN: token } })
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'the Authorization header value is not valid' }])
             expect(requests).toHaveLength(0)
         })
         it.each(['8443', 'abc'])('validates the expanded webhook port %s before sending', async (port) => {
@@ -127,7 +127,7 @@ describe('runActions', () => {
                 expect(result.webhooks[0]?.status).toBe('sent')
             } else {
                 expect(requests).toHaveLength(0)
-                expect(result.webhooks[0]?.status).toBe('failed')
+                expect(result.webhooks[0]).toEqual({ name: 'sms', status: 'failed', error: 'the url is not valid' })
             }
         })
         it('keeps an expanded URL out of transport diagnostics', async () => {

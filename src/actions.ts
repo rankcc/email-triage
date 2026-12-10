@@ -67,11 +67,13 @@ export async function postWebhook(action: WebhookAction, { values, env, fetch }:
     const signal = AbortSignal.timeout(WEBHOOK_TIMEOUT_MS)
     try {
         const url = expandEnv(action.url, env)
+        if (!URL.canParse(url)) return failed('the url is not valid')
         if (!isHttps(url)) return failed('the url is not https')
         const headers = new Headers()
         for (const [name, value] of Object.entries(action.headers)) {
             const expanded = expandEnv(value, env)
-            if (!isHeaderValue(expanded)) return failed('request_failed')
+            // The name is from the config; the value may be a secret and stays out of the log
+            if (!isHeaderValue(expanded)) return failed(`the ${name} header value is not valid`)
             headers.append(name, expanded)
         }
         headers.set('Content-Type', 'application/json')

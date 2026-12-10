@@ -211,11 +211,9 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 function readWebhook(name: string, entry: Table, where: string, placeholders: Placeholders): WebhookAction {
     if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
     noPlaceholders(entry.url, `${where}.url`)
-    const envAt = entry.url.search(ENV_REF)
-    // A reference can supply the port or even the entire URL. The expanded
-    // value is always checked again before sending.
-    const valid = envAt < 0 ? isHttps(entry.url) : envAt === 0 || /^https:\/\//i.test(entry.url)
-    if (!valid) {
+    // A reference at the start can supply the entire URL. Elsewhere "1" stands in for it, being
+    // valid as a host, a port and a path. The expanded value is checked again before sending.
+    if (entry.url.search(ENV_REF) !== 0 && !isHttps(entry.url.replaceAll(ENV_REF, '1'))) {
         fail(`${where}.url must be an https URL`)
     }
 

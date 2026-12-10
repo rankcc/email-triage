@@ -257,6 +257,8 @@ describe('parseConfig', () => {
             expect(failure(http)).toBe('actions.sms.url must be an https URL')
             const https = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify.example.com/${TOKEN}"')
             expect(() => parseConfig(https)).not.toThrow()
+            const broken = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify example.com/${TOKEN}"')
+            expect(failure(broken)).toBe('actions.sms.url must be an https URL')
         })
 
         it('admits an environment reference in the port', () => {
