@@ -62,13 +62,13 @@ describe('readMail', () => {
     describe('sender authentication', () => {
         it("reads Cloudflare's results from the first Authentication-Results field", async () => {
             const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: [CLOUDFLARE_AUTH] })), ENVELOPE)
-            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dkim: ['pass', 'fail'], dmarc: 'pass' })
+            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dmarc: 'pass' })
         })
 
         it('reports the MAIL FROM result when HELO passes first', async () => {
             const field = 'Authentication-Results: mx.cloudflare.net; spf=pass reason="x smtp.mailfrom=y" smtp.helo=mx.example; spf=fail smtp.mailfrom=user@example.net'
             const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [field] }), ENVELOPE)
-            expect(mail.auth).toEqual({ spfMailFrom: 'fail', dkim: [] })
+            expect(mail.auth).toEqual({ spfMailFrom: 'fail' })
         })
 
         it('ignores later fields, which the sender may have written', async () => {
@@ -86,7 +86,7 @@ describe('readMail', () => {
                 ' spf=pass (mx.cloudflare.net: domain of a@example.org designates 2001:db8::1 as permitted sender) smtp.mailfrom=a@example.org;\r\n' +
                 ' arc=pass smtp.remote-ip="2001:db8::1"'
             const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [field] }), ENVELOPE)
-            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dkim: ['pass'], dmarc: 'pass' })
+            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dmarc: 'pass' })
         })
 
         // A value the sender chose, such as the HELO name, can carry a semicolon and whole results
@@ -109,7 +109,7 @@ describe('readMail', () => {
 
         it('treats a field without results as no results', async () => {
             const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: ['Authentication-Results: mx.cloudflare.net; none'] })), ENVELOPE)
-            expect(mail.auth).toEqual({ dkim: [] })
+            expect(mail.auth).toEqual({})
         })
     })
 })

@@ -17,7 +17,7 @@ each through its official SDK with structured JSON output.
 1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
-   the plain-text body when it contains text, otherwise it gets the HTML markup. SPF, DKIM and DMARC
+   the plain-text body when it contains text, otherwise it gets the HTML markup. SPF and DMARC
    results come from the first `Authentication-Results` field, and only when Cloudflare wrote it
    (authserv-id `mx.cloudflare.net`). A field that strays from the
    [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601) syntax, or gives two MAIL FROM or DMARC

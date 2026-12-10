@@ -86,8 +86,7 @@ function user(mail: Mail, { subject, body }: Built['shown'], nonce: string): str
 
 function auth(results: Auth | null): string {
     if (results === null) return 'unavailable'
-    const dkim = results.dkim.length > 0 ? results.dkim.join(', ') : 'none'
-    return `SPF (MAIL FROM) ${results.spfMailFrom ?? 'unavailable'}, DKIM ${dkim}, DMARC ${results.dmarc ?? 'none'}`
+    return `SPF (MAIL FROM) ${results.spfMailFrom ?? 'unavailable'}, DMARC ${results.dmarc ?? 'none'}`
 }
 
 // Every param of every tag is a property, each a string or null, so one schema serves all

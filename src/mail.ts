@@ -3,7 +3,6 @@ import PostalMime, { type Address, addressParser, decodeWords, type Header } fro
 // Results of the receiving server's checks, as Cloudflare recorded them
 export interface Auth {
     spfMailFrom?: string
-    dkim: string[]
     dmarc?: string
 }
 
@@ -99,7 +98,7 @@ function cloudflareAuth(headers: Header[]): Auth | null {
     // Cloudflare copies values the sender chose, such as the HELO name, into its field. One that
     // holds a semicolon reads as results of its own, so a field that strays from the syntax or
     // gives a second answer where there is one question is not trusted at all.
-    const auth: Auth = { dkim: [] }
+    const auth: Auth = {}
     for (const result of results) {
         const [spec, ...props] = result.replaceAll(/\s*=\s*/g, '=').trim().split(/\s+/)
         if (spec === '' || (spec === 'none' && props.length === 0)) continue
@@ -109,12 +108,10 @@ function cloudflareAuth(headers: Header[]): Auth | null {
         const value = match[2]!.toLowerCase()
         if (method !== 'spf' && method !== 'dkim' && method !== 'dmarc') continue
         if (!RESULTS.has(value)) return null
-        if (method === 'dkim') {
-            auth.dkim.push(value)
-        } else if (method === 'dmarc') {
+        if (method === 'dmarc') {
             if (auth.dmarc !== undefined) return null
             auth.dmarc = value
-        } else if (props.some((prop) => /^smtp\.mailfrom=/i.test(prop))) {
+        } else if (method === 'spf' && props.some((prop) => /^smtp\.mailfrom=/i.test(prop))) {
             if (auth.spfMailFrom !== undefined) return null
             auth.spfMailFrom = value
         }
