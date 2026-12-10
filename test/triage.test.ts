@@ -454,6 +454,20 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         expect(logs).toEqual([['error', { message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', ms: 250 }]])
     })
 
+    // A Worker stopped while an error action hangs would otherwise leave the mail to be retried
+    it('rejects before it runs the error actions', async () => {
+        const { message, rejections } = incoming()
+        message.canBeForwarded = false
+        const net = network(OTP)
+        const rejectedBefore: number[] = []
+        const fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+            rejectedBefore.push(rejections.length)
+            return net.fetch(input, init)
+        }
+        await triage(message, ENV, config(ALERTING), deps(fetch).deps)
+        expect(rejectedBefore).toEqual([1])
+    })
+
     // Only an explicit false rejects: a runtime without the property must not turn all mail away
     it('treats a message without canBeForwarded as forwardable', async () => {
         const { message, forwards, rejections } = incoming()

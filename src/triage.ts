@@ -91,11 +91,12 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     // run the error actions each time. Only an explicit false counts, so a runtime without the
     // property cannot turn all mail away.
     if (message.canBeForwarded === false) {
+        // First, so that it stands even if the Worker is stopped while an error action hangs
+        message.setReject('This message cannot be delivered')
         const { from, subject } = readHeaderMetadata(message.headers)
         const values = headerValues(from, subject, message.to)
         const reported = await reportError('unforwardable', values)
         deps.log('error', { message: 'unforwardable', error: 'unforwardable', sender_domain: values.sender_domain, ...reported, ms: deps.now() - started })
-        message.setReject('This message cannot be delivered')
         return
     }
 
