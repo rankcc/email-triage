@@ -114,6 +114,15 @@ describe('runActions', () => {
                 expect(result.webhooks[0]).toEqual({ name: 'sms', status: 'failed', error: 'the url is not valid' })
             }
         })
+        // The status line is the answer: a body that cannot be drained afterwards does not undo it
+        it('counts a webhook as sent once it answered 2xx, even if discarding the body fails', async () => {
+            const { message } = fakeMessage()
+            const body = new ReadableStream({ cancel() { throw new Error('connection reset') } })
+            const { fetch } = fakeFetch(() => new Response(body, { status: 200 }))
+            const result = await runActions([SMS], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'sent' }])
+        })
+
         it('keeps an expanded URL out of transport diagnostics', async () => {
             const { message } = fakeMessage()
             const { fetch } = fakeFetch(request => { throw new Error(request.url) })

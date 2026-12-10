@@ -80,7 +80,8 @@ export async function postWebhook(action: WebhookAction, { values, env, fetch }:
             redirect: 'manual',
             signal,
         })
-        await response.body?.cancel()
+        // The status line is the answer. A body that fails to drain does not change it.
+        await response.body?.cancel().catch(() => {})
         if (!response.ok) return failed(`HTTP ${response.status}`)
         return { name: action.name, status: 'sent' }
     } catch (error) {
