@@ -148,7 +148,7 @@ describe('buildPrompt', () => {
         })
 
         it('has no params when no tag declares any', () => {
-            const source = TOML.replace(/^params = .*\nactions = \["main", "sms"\]/m, 'actions = ["main"]')
+            const source = TOML.replace(/^params = .*\nactions = \["main", "sms"\]/m, 'actions = ["main"]').replace(/\[actions\.sms\]\n(?:.+\n)+/, '')
             const { schema } = buildPrompt(config(source), MAIL, NONCE).prompt
             expect(schema).toMatchObject({ required: ['reason', 'tag'] })
             expect(Object.keys(schema.properties as object)).toEqual(['reason', 'tag'])

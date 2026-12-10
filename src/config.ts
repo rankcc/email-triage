@@ -119,6 +119,12 @@ export function parseConfig(source: string): Config {
         }
         config.unforwardableWebhook = hook.action
     }
+
+    // An action nothing runs is usually one left out of a tag's list, which would otherwise pass in silence
+    const used = new Set<Action>([...tags.flatMap((tag) => tag.actions), ...(config.unforwardableWebhook ? [config.unforwardableWebhook] : [])])
+    for (const [name, { action }] of actions) {
+        if (!used.has(action)) fail(`actions.${name} is not used by any tag`)
+    }
     return config
 }
 

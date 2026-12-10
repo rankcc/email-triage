@@ -276,6 +276,14 @@ describe('parseConfig', () => {
             expect(failure(source)).toBe('actions.sms.headers: "authorization" is set twice, since header names ignore case')
         })
 
+        it('rejects an action that nothing uses, which is usually one left out of a tag', () => {
+            expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag')
+            const hook = edit('actions = ["main", "sms"]', 'actions = ["main"]')
+                .replace('{code} {sender_domain}', '{sender_domain}')
+                .replace('mode = "route"', 'mode = "route"\nunforwardable_webhook = "sms"')
+            expect(() => parseConfig(hook)).not.toThrow()
+        })
+
         it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {
             const source = edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', `"X-Note" = "${value}"`)
             expect(failure(source)).toBe('actions.sms.headers.X-Note is not a valid HTTP header value')

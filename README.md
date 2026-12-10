@@ -143,6 +143,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 ### Checked at startup
 
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
+- An action that no tag lists (and `unforwardable_webhook` does not name) is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
 - A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
   Set `verbatim = true` on individual fields that require an exact match, as in the code example above.
