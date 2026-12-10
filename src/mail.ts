@@ -26,7 +26,8 @@ const CLOUDFLARE = 'mx.cloudflare.net'
 const MAX_AUTH_FIELD = 8192
 // RFC 8601: "method[/version]=result", then "reason=value" and "ptype.property=value"
 const METHOD_RESULT = /^([a-z][a-z0-9-]*)(?:\/\d+)?=([a-z]+)$/i
-const PROPERTY = /^(?:reason|[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*)=\S+$/i
+// A quoted string, which authTokens leaves as "", is a whole value or it is not Cloudflare's
+const PROPERTY = /^(?:reason|[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*)=(?:""|[^\s"]+)$/i
 const RESULTS = new Set(['none', 'pass', 'fail', 'policy', 'neutral', 'softfail', 'temperror', 'permerror'])
 
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
@@ -70,7 +71,9 @@ function cloudflareAuth(headers: Header[]): Auth | null {
     const field = headers.find((header) => header.key === 'authentication-results')
     if (field === undefined || field.value.length > MAX_AUTH_FIELD) return null
 
-    const [id, ...results] = authTokens(field.value).split(';')
+    const tokens = authTokens(field.value)
+    if (tokens === null) return null
+    const [id, ...results] = tokens.split(';')
     if (id?.trim().split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE) return null
 
     // Cloudflare copies values the sender chose, such as the HELO name, into its field. One that
@@ -99,8 +102,9 @@ function cloudflareAuth(headers: Header[]): Auth | null {
     return auth
 }
 
-// Quoted values and nested comments can themselves contain semicolons and identity names.
-function authTokens(field: string): string {
+// Quoted values and nested comments can themselves contain semicolons and identity names, so
+// their text is left out. One still open at the end has hidden the results after it.
+function authTokens(field: string): string | null {
     let tokens = ''
     let depth = 0
     let quoted = false
@@ -116,5 +120,5 @@ function authTokens(field: string): string {
         } else if (depth > 0 && char === ')') depth--
         else if (!quoted && depth === 0) tokens += char
     }
-    return tokens
+    return quoted || depth > 0 ? null : tokens
 }

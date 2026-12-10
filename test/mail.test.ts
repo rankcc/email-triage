@@ -98,6 +98,10 @@ describe('readMail', () => {
             ['a result that is not a result code', 'dkim=pass; dkim=the; dkim=sender; dmarc=pass'],
             ['a word outside any property', 'dkim=pass header.d=example.org signed by example.net; dmarc=pass'],
             ['a result without a method', 'dkim=pass; pass smtp.mailfrom=y'],
+            // An open quote or comment would swallow the real results that follow it
+            ['a quote that never closes', 'dkim=permerror header.s=a"b; dmarc=fail header.from=example.net; spf=fail smtp.mailfrom=a@example.net'],
+            ['a quote opened inside one value and closed in another', 'dkim=pass header.s=a"b; dmarc=fail header.from=example.net; spf=none smtp.helo=h"; dmarc=pass'],
+            ['a comment that never closes', 'dkim=pass (signed; dmarc=fail header.from=example.net'],
         ])('reads nothing from a field with %s', async (_, results) => {
             const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [`Authentication-Results: mx.cloudflare.net; ${results}`] }), ENVELOPE)
             expect(mail.auth).toBeNull()
