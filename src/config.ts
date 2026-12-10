@@ -39,7 +39,6 @@ export interface Tag {
 
 export interface Config {
     unforwardableWebhook?: WebhookAction
-    mode: 'tag' | 'route'
     default: Tag
     llm: LlmConfig
     tags: Tag[]
@@ -88,11 +87,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['mode', 'default', 'llm', 'actions', 'tags', 'unforwardable_webhook'], '')
-
-    const mode = root.mode
-    if (mode === undefined) fail('mode is required: "tag" or "route"')
-    if (mode !== 'tag' && mode !== 'route') fail('mode must be "tag" or "route"')
+    onlyKeys(root, ['default', 'llm', 'actions', 'tags', 'unforwardable_webhook'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -104,15 +99,8 @@ export function parseConfig(source: string): Config {
     if (root.default === undefined) fail('default is required')
     const fallback = tags.find((tag) => tag.name === root.default)
     if (fallback === undefined) fail(`default: no tag ${JSON.stringify(root.default)}`)
-    if (mode === 'tag' && tags.length > 1) {
-        for (const action of fallback.actions) {
-            for (const [name, used] of actions.get(action.name)!.placeholders) {
-                if (Object.hasOwn(fallback.params, name)) fail(`${used}: {${name}} is unavailable on other tags in tag mode`)
-            }
-        }
-    }
 
-    const config: Config = { mode, default: fallback, llm, tags }
+    const config: Config = { default: fallback, llm, tags }
     if (root.unforwardable_webhook !== undefined) {
         const hook = typeof root.unforwardable_webhook === 'string' ? actions.get(root.unforwardable_webhook) : undefined
         if (hook?.action.type !== 'webhook') fail('unforwardable_webhook must name a webhook action')

@@ -15,7 +15,6 @@ export interface LogEntry {
     message: string
     tag: string
     by: 'llm' | 'fallback'
-    mode: Config['mode']
     sender_domain: string
     forwarded?: string[]
     failed_to?: string
@@ -93,12 +92,10 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
 
     const tag = verdict?.tag ?? config.default
     const by = verdict === undefined ? 'fallback' : 'llm'
-    // Tag mode labels mail and handles all of it the default way, to watch the model first
-    const acting = config.mode === 'route' ? tag : config.default
 
     // forward() adds fields but cannot remove the sender's, so a forged copy can only be reported
     const forged = TRIAGE_HEADERS.filter((name) => message.headers.has(name))
-    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}; mode=${config.mode}` }
+    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}` }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
@@ -106,15 +103,13 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const values: Record<string, string> = {
         tag: tag.name,
         ...headerValues(from, subject, message.to),
-        // A tag's params mean nothing to another tag's actions
-        ...(verdict !== undefined && acting === verdict.tag ? verdict.params : {}),
+        ...verdict?.params,
     }
 
     const entry = (outcome?: Outcome): LogEntry => ({
-        message: summary(tag, by, acting),
+        message: `${tag.name} by ${by}`,
         tag: tag.name,
         by,
-        mode: config.mode,
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
         ...(forged.length > 0 && { forged_headers: forged }),
@@ -124,7 +119,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
 
     let outcome: Outcome
     try {
-        outcome = await runActions(acting.actions, { message, headers, values, env, fetch: deps.fetch })
+        outcome = await runActions(tag.actions, { message, headers, values, env, fetch: deps.fetch })
     } catch (caught) {
         if (caught instanceof ForwardError) {
             const cause = caught.cause instanceof Error ? caught.cause.message : String(caught.cause)
@@ -137,10 +132,6 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     }
     const troubled = diagnostic !== undefined || forged.length > 0 || outcome.webhooks.some((webhook) => webhook.status !== 'sent')
     deps.log(troubled ? 'warn' : 'info', entry(outcome))
-}
-
-function summary(tag: Tag, by: string, acting: Tag): string {
-    return acting === tag ? `${tag.name} by ${by}` : `${tag.name} by ${by}, handled as ${acting.name}`
 }
 
 // Header values must be one line of ASCII

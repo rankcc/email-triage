@@ -70,7 +70,7 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
     })
 
     it('rejects a broken config when built, before any mail arrives', () => {
-        expect(() => createWorker('mode = "sort"')).toThrow('mode must be "tag" or "route"')
+        expect(() => createWorker('default = "inbox"')).toThrow('llm is required')
     })
 
     it('handles mail with the runtime fetch, a fresh nonce and the console as log', async () => {
@@ -111,7 +111,7 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
         await createWorker(example).email!(message, { ANTHROPIC_API_KEY: 'sk-ant-test' } as unknown as Env, ctx)
 
         expect(fetched).toHaveBeenCalledTimes(1)
-        expect(forwards).toEqual(['me@example.com inbox; by=llm; mode=tag'])
+        expect(forwards).toEqual(['me@example.com inbox; by=llm'])
         expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox by llm', sender_domain: 'github.com' }))
     })
 })

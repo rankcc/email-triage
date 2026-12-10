@@ -2,7 +2,6 @@ import { type Config, parseConfig } from '../src/config'
 import type { Mail } from '../src/mail'
 
 export const TOML = `
-mode = "route"
 default = "important"
 
 [llm]

@@ -31,7 +31,7 @@ refusal, an answer naming no tag), the message gets the default tag.
 
 | Header | Value |
 |---|---|
-| `X-Triage` | `<tag>; by=llm\|fallback; mode=tag\|route` |
+| `X-Triage` | `<tag>; by=llm\|fallback` |
 | `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, `triage_error`, or `message_too_large`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
 
 Email Routing can add fields to a forwarded message but not remove any. A message that arrives with
@@ -45,7 +45,6 @@ and parsed at startup, so a broken file fails the deploy and the running version
 Start from [`email-triage.example.toml`](email-triage.example.toml).
 
 ```toml
-mode = "tag"
 default = "inbox"
 
 [llm]
@@ -80,9 +79,11 @@ actions = ["inbox"]
 
 | Key | Required | Meaning |
 |---|---|---|
-| `mode` | yes | `tag`: label every message with its tag but run only the default tag's actions. `route`: run each tag's own actions. Start with `tag` and read the labels for a while |
-| `default` | yes | The tag for every message the model fails to decide, and the one whose actions run in `tag` mode. The model is not told which tag this is; say so in `prompt` if it should know |
+| `default` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
 | `unforwardable_webhook` | no | Name of the webhook to notify when Cloudflare marks a message as unforwardable |
+
+To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
+labelled in `X-Triage`. Add the other actions once the labels look right.
 
 ### `[llm]`
 
@@ -149,8 +150,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
 - A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
-- A webhook may use only placeholders that every tag running it can fill. In tag mode, a default webhook
-  handling multiple tags can use built-in placeholders only.
+- A webhook may use only placeholders that every tag running it can fill.
 
 ## Failure
 
@@ -173,13 +173,13 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 One line per message, with metadata only: subjects, bodies and the model's reasons are not logged.
 
 ```json
-{"message":"otp by llm","tag":"otp","by":"llm","mode":"route","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
+{"message":"otp by llm","tag":"otp","by":"llm","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
 ```
 
 | Field | Value |
 |---|---|
-| `message` | Summary for log viewers; in tag mode it adds the tag that was acted on |
-| `tag`, `by`, `mode` | As in `X-Triage` |
+| `message` | Summary for log viewers |
+| `tag`, `by` | As in `X-Triage` |
 | `sender_domain` | The domain of the From address |
 | `forwarded` | The destinations the message was forwarded to |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { ConfigError, parseConfig } from '../src/config'
 
 const VALID = `
-mode = "route"
 default = "important"
 
 [llm]
@@ -62,7 +61,6 @@ describe('parseConfig', () => {
     it('reads a valid config, resolving each tag to its actions', () => {
         const config = parseConfig(VALID)
 
-        expect(config.mode).toBe('route')
         expect(config.llm).toEqual({
             provider: 'anthropic',
             model: 'claude-opus-5-5',
@@ -99,12 +97,12 @@ describe('parseConfig', () => {
     })
 
     it('reports TOML syntax errors as config errors', () => {
-        expect(failure('mode = ')).toMatch(/^invalid TOML/)
+        expect(failure('default = ')).toMatch(/^invalid TOML/)
     })
 
     describe('rejects unknown keys', () => {
         it.each([
-            ['at the top level', edit('mode = "route"', 'mode = "route"\nmodes = "tag"'), /^unknown key "modes"$/],
+            ['at the top level', edit('default = "important"', 'default = "important"\nfallback = "ad"'), /^unknown key "fallback"$/],
             ['in llm', edit('effort = "low"', 'effort = "low"\ntemperature = 0'), /^llm: unknown key "temperature"$/],
             ['in an action', edit('to = "ads@example.com"', 'to = "ads@example.com"\ncc = "x@example.com"'), /^actions\.ads: unknown key "cc"$/],
             ['in a tag', edit('description = "Marketing"', 'description = "Marketing"\npriority = 1'), /^tags\[1\] \(ad\): unknown key "priority"$/],
@@ -113,10 +111,10 @@ describe('parseConfig', () => {
         })
     })
 
-    describe('mode and default', () => {
-        it('requires a known mode', () => {
-            expect(failure(edit('mode = "route"\n', ''))).toBe('mode is required: "tag" or "route"')
-            expect(failure(edit('mode = "route"', 'mode = "sort"'))).toBe('mode must be "tag" or "route"')
+    describe('default', () => {
+        // A trial run is every tag listing the inbox; a switch for it would be a second way to say that
+        it('has no mode setting', () => {
+            expect(failure(edit('default = "important"', 'mode = "tag"\ndefault = "important"'))).toBe('unknown key "mode"')
         })
 
         it('requires the default to name a tag', () => {
@@ -167,19 +165,15 @@ describe('parseConfig', () => {
             expect(() => parseConfig(edit('provider = "anthropic"', 'provider = "openai"', tooMany))).not.toThrow()
         })
 
-        it('rejects tag-specific placeholders in default webhooks handling other tags', () => {
-            const route = edit('default = "important"', 'default = "otp"')
-            expect(() => parseConfig(route)).not.toThrow()
-            const tag = edit('mode = "route"', 'mode = "tag"', route)
-            expect(failure(tag)).toMatch(/code.*tag mode/)
-            expect(() => parseConfig(edit('{code}', '{tag}', tag))).not.toThrow()
+        it('lets the default tag use its own params in a webhook', () => {
+            expect(() => parseConfig(edit('default = "important"', 'default = "otp"'))).not.toThrow()
         })
 
         it('rejects unsupported options on extraction fields', () => {
             expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = true }'))).toMatch(/unknown key/)
         })
         it('requires at least one', () => {
-            const source = 'mode = "tag"\ndefault = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
+            const source = 'default = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
             expect(failure(source)).toBe('tags is required: at least one [[tags]] entry')
         })
 
@@ -288,7 +282,7 @@ describe('parseConfig', () => {
             expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag')
             const hook = edit('actions = ["main", "sms"]', 'actions = ["main"]')
                 .replace('{code} {sender_domain}', '{sender_domain}')
-                .replace('mode = "route"', 'mode = "route"\nunforwardable_webhook = "sms"')
+                .replace('default = "important"', 'default = "important"\nunforwardable_webhook = "sms"')
             expect(() => parseConfig(hook)).not.toThrow()
         })
 

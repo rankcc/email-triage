@@ -1,11 +1,7 @@
 # email-triage config. Copy it to email-triage.toml next to wrangler.jsonc and edit;
 # README.md describes every key.
 
-# "tag": label each mail with an X-Triage header, but handle all of it the default tag's
-# way. "route": run each tag's own actions. Start with "tag" and read the labels a while.
-mode = "tag"
-
-# The tag for every mail the model fails to decide, and the one whose actions run in "tag" mode
+# The tag for every mail the model fails to decide
 default = "inbox"
 
 [llm]
@@ -17,6 +13,8 @@ prompt = 'If no tag clearly fits, choose "inbox". Mail from my bank is never a p
 # max_body_chars = 20000
 
 # Actions are what tags do. Forward destinations must be verified in Email Routing.
+# To try the tags out first, list only "inbox" in every tag's actions: mail arrives as
+# before, labelled in its X-Triage header. Add the other actions once the labels look right.
 [actions.inbox]
 type = "forward"
 to = "me@example.com"
