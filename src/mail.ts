@@ -8,15 +8,15 @@ export interface Mail {
     fromName: string
     subject: string
     date: string
-    body: string
-    bodyType: 'text/plain' | 'text/html'
+    // The body as plain text and as HTML markup; a mail can carry either, both or neither
+    text: string
+    html: string
     attachments: string[]
 }
 
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
     const from = mailbox(email.from)
-    const text = email.text?.trim()
     return {
         envelopeFrom: envelope.from,
         to: envelope.to,
@@ -24,8 +24,8 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
         fromName: from.name,
         subject: email.subject ?? '',
         date: email.date ?? '',
-        body: text || email.html || '',
-        bodyType: !text && email.html ? 'text/html' : 'text/plain',
+        text: email.text?.trim() ?? '',
+        html: email.html?.trim() ?? '',
         attachments: email.attachments.flatMap((attachment) => (attachment.filename === null ? [] : [attachment.filename])),
     }
 }

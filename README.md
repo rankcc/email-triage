@@ -17,8 +17,9 @@ each through its official SDK with structured JSON output.
 1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
-   the plain-text body when it contains text, otherwise it gets the HTML markup. It is not told the
-   SPF, DKIM or DMARC results, so a tag should not depend on a sender being who it claims to be.
+   the plain-text body and the HTML markup, whichever the message has. A plain part is often a stub
+   that points at the HTML, so neither is chosen over the other. The model is not told the SPF, DKIM
+   or DMARC results, so a tag should not depend on a sender being who it claims to be.
 2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
@@ -93,7 +94,7 @@ labelled in `X-Triage`. Add the other actions once the labels look right.
 | `model` | yes | The model ID, e.g. `claude-opus-5-5` |
 | `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
 | `prompt` | no | Your own instructions to the model, placed after the tag list as written: which tag takes mail that fits none, which senders always matter. A `"""` string can span lines |
-| `max_body_chars` | no | How much of the body the model sees, including markup for HTML, default 20000. A longer body is cut, and the prompt says so |
+| `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
 The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's
 display name and address) and includes up to 16 attachment names of up to 128 units each, with a

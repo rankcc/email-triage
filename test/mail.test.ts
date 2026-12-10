@@ -14,8 +14,8 @@ describe('readMail', () => {
             fromName: 'GitHub',
             subject: 'Your sign-in code',
             date: '2026-12-02T10:00:00.000Z',
-            body: 'Your code is 482913. It expires in 10 minutes.',
-            bodyType: 'text/plain',
+            text: 'Your code is 482913. It expires in 10 minutes.',
+            html: '',
             attachments: [],
         })
     })
@@ -23,20 +23,21 @@ describe('readMail', () => {
     it('decodes encoded subjects and non-ASCII bodies', async () => {
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, subject: '您的验证码', text: '验证码：482913' })), ENVELOPE)
         expect(mail.subject).toBe('您的验证码')
-        expect(mail.body).toBe('验证码：482913')
+        expect(mail.text).toBe('验证码：482913')
     })
 
-    it.each([undefined, ' \t\r\n'])('uses the original HTML when the plain part is %j', async text => {
+    it.each([undefined, ' \t\r\n'])('keeps the HTML as sent, alone when the plain part is %j', async text => {
         const html = '<html><body><p>Your code is <b>482913</b>.</p><style>p{color:red}</style></body></html>'
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text, html })), ENVELOPE)
-        expect(mail.bodyType).toBe('text/html')
-        expect(mail.body).toContain(html)
+        expect(mail.text).toBe('')
+        expect(mail.html).toBe(html)
     })
 
-    it('prefers the text part when the mail has both', async () => {
+    // A plain part is often a stub that points at the HTML, so neither is chosen over the other
+    it('keeps both parts when the mail has both', async () => {
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, html: '<p>HTML version</p>' })), ENVELOPE)
-        expect(mail.body).toBe(DEFAULT_MAIL.text)
-        expect(mail.bodyType).toBe('text/plain')
+        expect(mail.text).toBe(DEFAULT_MAIL.text)
+        expect(mail.html).toBe('<p>HTML version</p>')
     })
 
     it('lists attachments by file name, leaving out unnamed inline parts', async () => {
@@ -50,7 +51,7 @@ describe('readMail', () => {
 
     it('copes with a mail that has no From, Subject or body', async () => {
         const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
-        expect(mail).toMatchObject({ from: '', fromName: '', subject: '', body: '', date: '' })
+        expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
     })
 })
 
