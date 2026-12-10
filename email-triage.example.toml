@@ -4,6 +4,10 @@
 # The tag for every mail the model fails to decide
 default_tag = "inbox"
 
+# Actions to run when a mail was not delivered: a forward failed, or Cloudflare will not
+# forward it. Webhooks only. Each retry by the sending server runs them again.
+error_actions = ["alert"]
+
 [llm]
 provider = "anthropic"            # or "openai"
 model = "claude-opus-5-5"
@@ -30,6 +34,13 @@ type = "webhook"
 url = "https://notify.example.com/webhook?channels=sms"
 headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
 body = { title = "{code} {sender_domain}", level = "high" }
+
+# {error} is forward_failed, action_failed or unforwardable
+[actions.alert]
+type = "webhook"
+url = "https://notify.example.com/webhook?channels=push"
+headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
+body = { title = "Mail not delivered ({error}): {sender_domain}", level = "high" }
 
 [[tags]]
 tag = "otp"

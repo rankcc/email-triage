@@ -219,6 +219,41 @@ describe('parseConfig', () => {
         })
     })
 
+    describe('error_actions', () => {
+        const alert = '\n[actions.alert]\ntype = "webhook"\nurl = "https://hooks.example.com/alert"\nbody = { title = "{error} {sender_domain}", text = "{from} {subject} {to}" }\n'
+        const withAlert = (list = '["alert"]', actions = alert) => edit('default_tag = "important"', `default_tag = "important"\nerror_actions = ${list}`) + actions
+
+        it('are optional, and resolve to the webhooks they name', () => {
+            expect(parseConfig(VALID).errorActions).toEqual([])
+            expect(parseConfig(withAlert('[]', '')).errorActions).toEqual([])
+            expect(parseConfig(withAlert()).errorActions).toMatchObject([{ name: 'alert', type: 'webhook', url: 'https://hooks.example.com/alert' }])
+        })
+
+        it('must be a list of known actions, each named once', () => {
+            expect(failure(withAlert('"alert"'))).toBe('error_actions must be a list of action names')
+            expect(failure(withAlert('["alert", "nope"]'))).toBe('error_actions: no action "nope"')
+            expect(failure(withAlert('["alert", "alert"]'))).toBe('error_actions: action "alert" is listed twice')
+        })
+
+        // They run when the mail could not be forwarded, so forwarding it elsewhere is not on offer
+        it('take webhooks only', () => {
+            expect(failure(withAlert('["alert", "main"]'))).toBe('error_actions: action "main" is a forward; only webhooks can run when mail was not delivered')
+        })
+
+        it.each(['tag', 'code'])('cannot use {%s}, which a mail that was never classified does not have', (name) => {
+            expect(failure(withAlert('["alert"]', alert.replace('{error}', `{${name}}`)))).toBe(`actions.alert.body.title: {${name}} is not available to error_actions`)
+        })
+
+        it('keep {error} to themselves', () => {
+            const source = edit('{code} {sender_domain}', '{code} {error}')
+            expect(failure(source)).toBe('actions.sms.body.title: {error} is not a built-in placeholder or a param of tag "otp"')
+        })
+
+        it('count as a use of the action', () => {
+            expect(failure(withAlert('[]'))).toBe('actions.alert is not used by any tag or by error_actions')
+        })
+    })
+
     describe('actions', () => {
         it('requires a known type', () => {
             expect(failure(edit('type = "forward"\nto = "ads@example.com"', 'type = "drop"'))).toBe('actions.ads.type must be "forward" or "webhook"')
@@ -278,7 +313,7 @@ describe('parseConfig', () => {
         })
 
         it('rejects an action that nothing uses, which is usually one left out of a tag', () => {
-            expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag')
+            expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag or by error_actions')
         })
 
         it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {

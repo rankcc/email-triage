@@ -80,6 +80,7 @@ actions = ["inbox"]
 | Key | Required | Meaning |
 |---|---|---|
 | `default_tag` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
+| `error_actions` | no | Action names to run when a message was not delivered: a forward failed, or Cloudflare will not forward it. Webhooks only |
 
 To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
 labelled in `X-Triage`. Add the other actions once the labels look right.
@@ -128,6 +129,9 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   message was delivered to) and the params of the tag. The header values are cut at 512 UTF-16
   units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
+- A webhook in `error_actions` gets `{error}` (`forward_failed`, `action_failed` or `unforwardable`)
+  with `{from}`, `{sender_domain}`, `{subject}` and `{to}`. It has no `{tag}` or params, since the
+  message may never have been classified.
 - A webhook whose body needs a param the model left empty is skipped.
 - Redirects count as failures. Each webhook has 10 seconds.
 
@@ -145,7 +149,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - A `${` that does not begin a `${VAR}`, or a near miss of a placeholder such as `{Code}`, is an error
   instead of being sent as written.
-- An action that no tag lists is an error: it is usually one left out of a tag.
+- An action that neither a tag nor `error_actions` lists is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
 - A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
@@ -158,6 +162,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   destinations that did succeed get the message again.
 - A message Cloudflare marks as unforwardable fails the same way, without being read or sent to the
   model, since its forward would fail on every retry.
+- `error_actions` run before either failure is reported to the sending server, so each retry of the
+  same message runs them again. They cannot run when the Worker itself is stopped, as below.
 - A Worker stopped for exceeding its CPU limit fails the same way, and nothing is forwarded. The same
   message costs the same CPU on every retry, so the retries fail until the sender gives up and bounces
   it. A fixed deployment lets the pending retries through.
@@ -176,14 +182,14 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | Field | Value |
 |---|---|
 | `message` | Summary for log viewers |
-| `tag`, `by` | As in `X-Triage` |
+| `tag`, `by` | As in `X-Triage`. Absent for an unforwardable message |
 | `sender_domain` | The domain of the From address |
 | `forwarded` | The destinations the message was forwarded to |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
-| `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
+| `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent. On an error line these are the `error_actions` |
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
-| `error` | `forward_failed` for a failed delivery, `action_failed` for another action exception, or `unforwardable` for a message Cloudflare will not forward, logged with `message` and `sender_domain` only |
+| `error` | The message was not delivered: `forward_failed`, `action_failed` for another action exception, or `unforwardable` for a message Cloudflare will not forward |
 | `detail` | Cloudflare's reason for a failed forward, as one line of up to 200 characters |
 | `ms` | Time taken |
 

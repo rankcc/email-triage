@@ -39,6 +39,8 @@ export interface Tag {
 
 export interface Config {
     defaultTag: Tag
+    // Run when a mail was not delivered. Webhooks, since forwarding is what failed.
+    errorActions: WebhookAction[]
     llm: LlmConfig
     tags: Tag[]
 }
@@ -47,6 +49,8 @@ export class ConfigError extends Error {}
 
 // Placeholders filled from the mail itself, next to the params the model extracts
 export const BUILT_INS = ['tag', 'from', 'sender_domain', 'subject', 'to'] as const
+// An error can come before any tag is chosen, so error actions get the headers and the error code
+const ERROR_PLACEHOLDERS: readonly string[] = ['error', 'from', 'sender_domain', 'subject', 'to']
 
 // Tag names go into the X-Triage header and the model's enum, so they stay short and plain
 const NAME = /^[a-z][a-z0-9_-]{0,31}$/
@@ -85,7 +89,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['default_tag', 'llm', 'actions', 'tags'], '')
+    onlyKeys(root, ['default_tag', 'error_actions', 'llm', 'actions', 'tags'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -98,12 +102,33 @@ export function parseConfig(source: string): Config {
     const defaultTag = tags.find((tag) => tag.name === root.default_tag)
     if (defaultTag === undefined) fail(`default_tag: no tag ${JSON.stringify(root.default_tag)}`)
 
-    // An action nothing runs is usually one left out of a tag's list, which would otherwise pass in silence
-    const used = new Set<Action>(tags.flatMap((tag) => tag.actions))
+    const errorActions = readErrorActions(root.error_actions, actions)
+
+    // An action nothing runs is usually one left out of a list, which would otherwise pass in silence
+    const used = new Set<Action>([...tags.flatMap((tag) => tag.actions), ...errorActions])
     for (const [name, { action }] of actions) {
-        if (!used.has(action)) fail(`actions.${name} is not used by any tag`)
+        if (!used.has(action)) fail(`actions.${name} is not used by any tag or by error_actions`)
     }
-    return { defaultTag, llm, tags }
+    return { defaultTag, errorActions, llm, tags }
+}
+
+function readErrorActions(value: unknown, actions: Map<string, { action: Action; placeholders: Placeholders }>): WebhookAction[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value)) fail('error_actions must be a list of action names')
+
+    const resolved: WebhookAction[] = []
+    for (const name of value) {
+        const found = typeof name === 'string' ? actions.get(name) : undefined
+        if (found === undefined) fail(`error_actions: no action ${JSON.stringify(name)}`)
+        const action = found.action
+        if (action.type !== 'webhook') fail(`error_actions: action "${name}" is a forward; only webhooks can run when mail was not delivered`)
+        if (resolved.includes(action)) fail(`error_actions: action "${name}" is listed twice`)
+        for (const [placeholder, used] of found.placeholders) {
+            if (!ERROR_PLACEHOLDERS.includes(placeholder)) fail(`${used}: {${placeholder}} is not available to error_actions`)
+        }
+        resolved.push(action)
+    }
+    return resolved
 }
 
 function readLlm(value: unknown): LlmConfig {

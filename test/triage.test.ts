@@ -14,6 +14,7 @@ function incoming(fail?: string) {
         from: 'bounces+123@em.github.com',
         to: 'me@example.net',
         headers: new Headers(),
+        canBeForwarded: true,
         raw: stream(raw),
         rawSize: new TextEncoder().encode(raw).length,
         async forward(to: string, headers?: Headers) {
@@ -394,5 +395,77 @@ describe('when a forward fails', () => {
         const { deps: d, logs } = deps(network({ status: 401 }).fetch)
         await expect(triage(message, ENV, config(), d)).rejects.toThrow()
         expect(logs[0]![1]).toMatchObject({ by: 'fallback', fallback: 'provider_error', provider_status: 401, error: 'forward_failed' })
+    })
+})
+
+describe('when the mail is not delivered', () => {
+    const ALERTING = TOML.replace('default_tag = "important"', 'default_tag = "important"\nerror_actions = ["alert"]') + `
+[actions.alert]
+type = "webhook"
+url = "https://hooks.example.com/alert"
+body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
+`
+    const ALERT = { url: 'https://hooks.example.com/alert', body: { title: 'forward_failed', text: 'noreply@github.com github.com Your sign-in code me@example.net' } }
+
+    it('runs the error actions after a failed forward, and still fails for retry', async () => {
+        const { message } = incoming('me@example.com')
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await expect(triage(message, ENV, config(ALERTING), d)).rejects.toThrow('forward_failed')
+
+        // The tag's own webhook does not run: the mail it would announce did not arrive
+        expect(net.webhooks).toEqual([ALERT])
+        expect(logs).toHaveLength(1)
+        expect(logs[0]![1]).toMatchObject({ error: 'forward_failed', failed_to: 'me@example.com', webhooks: [{ name: 'alert', status: 'sent' }] })
+    })
+
+    // forward() would fail on every retry, so the mail is not read and the model is not asked
+    it('runs them for a message Cloudflare will not forward, from its headers alone', async () => {
+        const { message, forwards } = incoming()
+        message.canBeForwarded = false
+        message.headers = new Headers({ From: 'Sender <hello@example.org>', Subject: '=?UTF-8?B?Q2Fmw6k=?=' })
+        Object.defineProperty(message, 'raw', { get() { throw new Error('unexpected body read') } })
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await expect(triage(message, ENV, config(ALERTING), d)).rejects.toThrow('unforwardable')
+
+        expect(net.prompts).toEqual([])
+        expect(forwards).toEqual([])
+        expect(net.webhooks).toEqual([{ url: ALERT.url, body: { title: 'unforwardable', text: 'hello@example.org example.org Café me@example.net' } }])
+        expect(logs).toEqual([['error', {
+            message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', webhooks: [{ name: 'alert', status: 'sent' }], ms: 250,
+        }]])
+    })
+
+    it('logs the same without error actions', async () => {
+        const { message } = incoming()
+        message.canBeForwarded = false
+        message.headers = new Headers({ From: 'hello@example.org' })
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await expect(triage(message, ENV, config(), d)).rejects.toThrow('unforwardable')
+        expect(net.webhooks).toEqual([])
+        expect(logs).toEqual([['error', { message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', ms: 250 }]])
+    })
+
+    it('reports an error action that fails without losing the error it was reporting', async () => {
+        const { message } = incoming('me@example.com')
+        const net = network(OTP)
+        const fetch = async (input: RequestInfo | URL, init?: RequestInit) =>
+            new URL(new Request(input, init).url).hostname === 'hooks.example.com' ? new Response(null, { status: 500 }) : net.fetch(input, init)
+        const { deps: d, logs } = deps(fetch)
+        await expect(triage(message, ENV, config(ALERTING), d)).rejects.toThrow('forward_failed')
+        expect(logs[0]![1]).toMatchObject({ error: 'forward_failed', webhooks: [{ name: 'alert', status: 'failed', error: 'HTTP 500' }] })
+    })
+
+    it.each([
+        ['is delivered', OTP],
+        ['is delivered by the default tag after the model fails', { status: 500 }],
+    ])('leaves them alone when the mail %s', async (_, verdict) => {
+        const { message, forwards } = incoming()
+        const net = network(verdict)
+        await triage(message, ENV, config(ALERTING), deps(net.fetch).deps)
+        expect(forwards).toHaveLength(1)
+        expect(net.webhooks.map((webhook) => webhook.url)).not.toContain(ALERT.url)
     })
 })

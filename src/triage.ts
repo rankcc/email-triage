@@ -1,7 +1,7 @@
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import { APIError as OpenAIAPIError } from 'openai'
-import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
-import type { Config, Tag } from './config'
+import { type Forwardable, ForwardError, type Outcome, postWebhook, runActions, type WebhookResult } from './actions'
+import type { Config } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
 import { headerValues, type Mail, readHeaderMetadata, readMail } from './mail'
 import { buildPrompt } from './prompt'
@@ -13,19 +13,24 @@ export type LogLevel = 'info' | 'warn' | 'error'
 export interface LogEntry {
     // Summary for log viewers that display only this field
     message: string
-    tag: string
-    by: 'llm' | 'fallback'
+    // Absent for mail that was never classified
+    tag?: string
+    by?: 'llm' | 'fallback'
     sender_domain: string
     forwarded?: string[]
     failed_to?: string
+    // The tag's webhooks, or the error actions when the mail was not delivered
     webhooks?: WebhookResult[]
     fallback?: FallbackDiagnostic['fallback']
     provider_status?: number
-    error?: 'forward_failed' | 'action_failed'
+    error?: ErrorCode
     // The runtime's reason for a failed forward
     detail?: string
     ms: number
 }
+
+// Each means the mail was not delivered and the sending server will try again
+type ErrorCode = 'forward_failed' | 'action_failed' | 'unforwardable'
 
 export type Log = (level: LogLevel, entry: LogEntry) => void
 
@@ -41,6 +46,7 @@ export interface IncomingMail extends Forwardable {
     from: string
     to: string
     headers: Headers
+    canBeForwarded: boolean
     rawSize: number
     raw: ReadableStream<Uint8Array>
 }
@@ -69,6 +75,23 @@ function fallbackDiagnostic(caught: unknown): FallbackDiagnostic {
 
 export async function triage(message: IncomingMail, env: Record<string, unknown>, config: Config, deps: Deps): Promise<void> {
     const started = deps.now()
+
+    // The error actions run before a failure is thrown. One that fails is only reported,
+    // so it cannot take the place of the error it was reporting.
+    const reportError = async (error: ErrorCode, values: Record<string, string>): Promise<{ webhooks?: WebhookResult[] }> => {
+        if (config.errorActions.length === 0) return {}
+        const context = { values: { ...values, error }, env, fetch: deps.fetch }
+        return { webhooks: await Promise.all(config.errorActions.map((action) => postWebhook(action, context))) }
+    }
+
+    // forward() would fail on every retry, so the mail is not read and the model is not asked
+    if (!message.canBeForwarded) {
+        const { from, subject } = readHeaderMetadata(message.headers)
+        const values = headerValues(from, subject, message.to)
+        const reported = await reportError('unforwardable', values)
+        deps.log('error', { message: 'unforwardable', error: 'unforwardable', sender_domain: values.sender_domain, ...reported, ms: deps.now() - started })
+        throw new Error('unforwardable')
+    }
 
     // Anything that keeps the model from deciding sends the mail to the default tag
     let mail: Mail | undefined
@@ -118,9 +141,10 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         if (caught instanceof ForwardError) {
             const cause = caught.cause instanceof Error ? caught.cause.message : String(caught.cause)
             const detail = cause.replaceAll(/\s+/g, ' ').slice(0, MAX_DETAIL)
-            deps.log('error', { ...entry(), error: 'forward_failed', detail, forwarded: caught.forwarded, failed_to: caught.failedTo })
+            const reported = await reportError('forward_failed', values)
+            deps.log('error', { ...entry(), error: 'forward_failed', detail, forwarded: caught.forwarded, failed_to: caught.failedTo, ...reported })
         } else {
-            deps.log('error', { ...entry(), error: 'action_failed' })
+            deps.log('error', { ...entry(), error: 'action_failed', ...(await reportError('action_failed', values)) })
         }
         throw caught
     }
