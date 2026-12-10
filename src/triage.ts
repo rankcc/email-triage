@@ -45,15 +45,17 @@ export interface IncomingMail extends Forwardable {
     from: string
     to: string
     headers: Headers
+    rawSize: number
     raw: ReadableStream<Uint8Array>
 }
 
 const MAX_HEADER_TEXT = 200
+const MAX_PARSE_BYTES = 20 * 1024 * 1024
 const MAX_DETAIL = 200
 const TRIAGE_HEADERS = ['x-triage', 'x-triage-reason']
 
 interface FallbackDiagnostic {
-    fallback: 'provider_error' | 'invalid_verdict' | 'triage_error'
+    fallback: 'provider_error' | 'invalid_verdict' | 'triage_error' | 'message_too_large'
     provider_status?: number
 }
 
@@ -77,13 +79,17 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     let mail: Mail | undefined
     let verdict: Verdict | undefined
     let diagnostic: FallbackDiagnostic | undefined
-    try {
-        mail = await readMail(message.raw, message)
-        const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
-        const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
-        verdict = readVerdict(answer, config, shown)
-    } catch (caught) {
-        diagnostic = fallbackDiagnostic(caught)
+    if (message.rawSize > MAX_PARSE_BYTES) {
+        diagnostic = { fallback: 'message_too_large' }
+    } else {
+        try {
+            mail = await readMail(message.raw, message)
+            const { prompt, shown } = buildPrompt(config, mail, deps.nonce())
+            const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
+            verdict = readVerdict(answer, config, shown)
+        } catch (caught) {
+            diagnostic = fallbackDiagnostic(caught)
+        }
     }
 
     const tag = verdict?.tag ?? config.default

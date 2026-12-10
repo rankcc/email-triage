@@ -14,7 +14,9 @@ each through its official SDK with structured JSON output.
 
 ## How a message is handled
 
-1. **Read.** [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
+1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
+   skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
+   for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
    the plain-text body when it contains text, otherwise it gets the HTML markup. SPF, DKIM and DMARC
    results come from the first `Authentication-Results` field, and only when Cloudflare wrote it
    (authserv-id `mx.cloudflare.net`). A field that strays from the
@@ -35,7 +37,7 @@ refusal, an answer naming no tag), the message gets the default tag.
 | Header | Value |
 |---|---|
 | `X-Triage` | `<tag>; by=llm\|fallback; mode=tag\|route` |
-| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, or `triage_error`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
+| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, `triage_error`, or `message_too_large`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
 
 Email Routing can add fields to a forwarded message but not remove any. A message that arrives with
 its own `X-Triage` or `X-Triage-Reason` keeps them next to the Worker's, so a filter on these fields
@@ -189,7 +191,7 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
 | `dropped` | Params the model filled with text that is not in the message |
 | `forged_headers` | The triage fields the message arrived with |
-| `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict` or `triage_error`, as in `X-Triage-Reason` |
+| `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
 | `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
 | `detail` | Cloudflare's reason for a failed forward, as one line of up to 200 characters |

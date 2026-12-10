@@ -9,11 +9,13 @@ const NONCE = 'EMAIL-test-nonce'
 
 function incoming(fail?: string) {
     const forwards: { to: string; headers: Record<string, string> }[] = []
+    const raw = mime()
     const message = {
         from: 'bounces+123@em.github.com',
         to: 'me@example.net',
         headers: new Headers(),
-        raw: stream(mime()),
+        raw: stream(raw),
+        rawSize: new TextEncoder().encode(raw).length,
         async forward(to: string, headers?: Headers) {
             if (to === fail) throw new Error('destination address is not verified')
             forwards.push({ to, headers: Object.fromEntries(headers ?? []) })
@@ -61,6 +63,35 @@ function deps(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<R
 const OTP = { reason: 'A sign-in code from GitHub.', tag: 'otp', params: { code: '482913' } }
 
 describe('triage in route mode', () => {
+    it('still classifies mail with a reported raw size of exactly 20 MiB', async () => {
+        const { message, forwards } = incoming()
+        message.rawSize = 20 * 1024 * 1024
+        const net = network(OTP)
+        await triage(message, ENV, config(), deps(net.fetch).deps)
+        expect(net.prompts[0]).toContain(DEFAULT_MAIL.text)
+        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm; mode=route')
+    })
+
+    it('runs default actions from headers without opening mail one byte over 20 MiB', async () => {
+        const { message, forwards } = incoming()
+        message.rawSize = 20 * 1024 * 1024 + 1
+        const readRaw = vi.fn(() => { throw new Error('unexpected raw access') })
+        Object.defineProperty(message, 'raw', { get: readRaw })
+        message.headers = new Headers({ From: 'Sender <me@example.org>', Subject: 'Invoice' })
+        const cfg = config(TOML.replace('{code} {sender_domain}', '{from} {subject}')
+            .replace('actions = ["main"]', 'actions = ["main", "sms"]'))
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, cfg, d)
+        expect(readRaw).not.toHaveBeenCalled()
+        expect(net.prompts).toHaveLength(0)
+        expect(forwards).toEqual([{ to: 'me@example.com', headers: {
+            'x-triage': 'important; by=fallback; mode=route', 'x-triage-reason': 'message_too_large',
+        } }])
+        expect(net.webhooks[0]?.body).toMatchObject({ title: 'me@example.org Invoice' })
+        expect(logs[0]?.[1].fallback).toBe('message_too_large')
+    })
+
     it('classifies the body after a large attachment and forwards the original message once', async () => {
         const { message, forwards } = incoming()
         const raw = [

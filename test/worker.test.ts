@@ -95,6 +95,7 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
             from: 'a@example.org',
             to: 'me@example.net',
             raw: stream(mime()),
+            rawSize: new TextEncoder().encode(mime()).length,
             headers: new Headers(),
             canBeForwarded: true,
             setReject: () => {},
