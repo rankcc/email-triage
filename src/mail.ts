@@ -10,6 +10,7 @@ export interface Mail {
     date: string
     // The body as plain text and as HTML markup; a mail can carry either, both or neither
     text: string
+    // As sent, apart from its style elements
     html: string
     attachments: string[]
 }
@@ -25,8 +26,24 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
         subject: email.subject ?? '',
         date: email.date ?? '',
         text: email.text?.trim() ?? '',
-        html: email.html?.trim() ?? '',
+        html: email.html === undefined ? '' : (await withoutStyles(email.html)).trim(),
         attachments: email.attachments.flatMap((attachment) => (attachment.filename === null ? [] : [attachment.filename])),
+    }
+}
+
+// A stylesheet says nothing the mail says, and a long one in <head> would use up the body limit
+// before the content. The runtime's HTML parser finds the elements as a browser would.
+async function withoutStyles(html: string): Promise<string> {
+    const rewriter = new HTMLRewriter().on('style', {
+        element(element) {
+            element.remove()
+        },
+    })
+    try {
+        return await rewriter.transform(new Response(html)).text()
+    } catch {
+        // The parser stops at a memory limit, which deeply nested markup passes
+        return html
     }
 }
 

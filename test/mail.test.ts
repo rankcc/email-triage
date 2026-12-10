@@ -26,10 +26,43 @@ describe('readMail', () => {
         expect(mail.text).toBe('验证码：482913')
     })
 
-    it.each([undefined, ' \t\r\n'])('keeps the HTML as sent, alone when the plain part is %j', async text => {
-        const html = '<html><body><p>Your code is <b>482913</b>.</p><style>p{color:red}</style></body></html>'
+    it.each([undefined, ' \t\r\n'])('keeps the HTML markup, alone when the plain part is %j', async text => {
+        const html = '<html><body><!-- hidden --><p style="color:red">Your code is <b>482913</b>.</p><script>track()</script></body></html>'
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text, html })), ENVELOPE)
         expect(mail.text).toBe('')
+        expect(mail.html).toBe(html)
+    })
+
+    // A stylesheet says nothing the mail says, and a long one in <head> would use up the body limit
+    it('removes style elements, wherever they are', async () => {
+        const html =
+            '<style>a{}</style>\n<html><head><title>Code</title><STYLE type="text/css">p{color:red}</STYLE></head>' +
+            '<body><style>b{}</style ><p>Your code is 482913.</p><svg><style>c{}</style></svg></body></html>'
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
+        expect(mail.html).toBe('<html><head><title>Code</title></head><body><p>Your code is 482913.</p><svg></svg></body></html>')
+    })
+
+    it.each([
+        '<!-- <style> --><p>Your code is 482913.</p>',
+        '<a title="<style>">link</a><p>Your code is 482913.</p>',
+        '<textarea><style>a{}</style></textarea><p>Your code is 482913.</p>',
+        '<script>var s = "<style>"</script><p>Your code is 482913.</p>',
+        '<meta charset="iso-2022-jp"><p>验证码 café 482913</p>',
+    ])('keeps what only looks like a style element: %s', async html => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
+        expect(mail.html).toBe(html)
+    })
+
+    // A browser reads the rest of the markup as the stylesheet, so the reader does not see it either
+    it('removes what follows a style element that is never closed', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html: '<p>before</p><style>p{} <p>after</p>' })), ENVELOPE)
+        expect(mail.html).toBe('<p>before</p>')
+    })
+
+    // The runtime's parser stops at a memory limit, which markup nested this deep passes
+    it('keeps the HTML as sent when the parser gives up on it', async () => {
+        const html = `${'<div>'.repeat(100_000)}<style>a{}</style>deep`
+        const mail = await readMail(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n`, ENVELOPE)
         expect(mail.html).toBe(html)
     })
 

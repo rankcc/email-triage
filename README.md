@@ -18,8 +18,10 @@ each through its official SDK with structured JSON output.
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
    the plain-text body and the HTML markup, whichever the message has. A plain part is often a stub
-   that points at the HTML, so neither is chosen over the other. The model is not told the SPF, DKIM
-   or DMARC results, so a tag should not depend on a sender being who it claims to be.
+   that points at the HTML, so neither is chosen over the other. The HTML goes as sent, comments and
+   scripts included, apart from its `<style>` elements: a long stylesheet would use up the body limit
+   before the content. The model is not told the SPF, DKIM or DMARC results, so a tag should not
+   depend on a sender being who it claims to be.
 2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
