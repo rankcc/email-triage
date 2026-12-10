@@ -1,4 +1,5 @@
 import type { Config, Tag } from './config'
+import { cut } from './mail'
 
 export interface Verdict {
     tag: Tag
@@ -8,6 +9,10 @@ export interface Verdict {
 }
 
 export class VerdictError extends Error {}
+
+// A param fills webhook bodies and the sender wrote the text it comes from, so it is held to
+// one line and a length that still fits a link
+const MAX_PARAM_CHARS = 2000
 
 export function readVerdict(text: string, config: Config): Verdict {
     let answer: unknown
@@ -28,8 +33,8 @@ export function readVerdict(text: string, config: Config): Verdict {
     for (const param of Object.keys(tag.params)) {
         const value = Object.hasOwn(values, param) ? values[param] : undefined
         if (typeof value !== 'string') continue
-        const trimmed = value.trim()
-        if (trimmed !== '') kept[param] = trimmed
+        const line = cut(value.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim(), MAX_PARAM_CHARS)
+        if (line !== '') kept[param] = line
     }
     return { tag, params: kept, reason: typeof reason === 'string' ? reason : '' }
 }

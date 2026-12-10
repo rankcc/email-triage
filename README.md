@@ -142,7 +142,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 |---|---|---|
 | `tag` | yes | The name the model answers with and `X-Triage` shows; matches `^[a-z][a-z0-9_-]{0,31}$` |
 | `description` | yes | What belongs here. It is all the model knows about the tag |
-| `params` | no | Fields to extract, keyed by names matching `^[a-z][a-z0-9_]{0,31}$`. Built-in placeholder names are reserved |
+| `params` | no | Fields to extract: each name, matching `^[a-z][a-z0-9_]{0,31}$`, with a description of what to return and in which format. A value is kept as one line of up to 2000 characters. Built-in placeholder names are reserved |
 | `actions` | yes | Action names. Forwards run first, in this order; then the webhooks run together |
 
 ### Checked at startup

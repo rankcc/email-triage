@@ -18,6 +18,19 @@ describe('readVerdict', () => {
         expect(readVerdict(answer({ reason: 'r', tag: 'otp', params: { code: ' 482913\n' } }), config()).params).toEqual({ code: '482913' })
     })
 
+    // A param fills webhook bodies, and the sender wrote the text it was taken from
+    it('holds a param to one line', () => {
+        const verdict = readVerdict(answer({ reason: 'r', tag: 'otp', params: { code: ' 48\r\n29\u0000\t13 ' } }), config())
+        expect(verdict.params).toEqual({ code: '48 29 13' })
+    })
+
+    it('cuts a param at 2000 characters, long enough for a link, without splitting a character', () => {
+        const long = readVerdict(answer({ reason: 'r', tag: 'otp', params: { code: 'x'.repeat(2500) } }), config())
+        expect(long.params.code).toBe('x'.repeat(2000))
+        const emoji = readVerdict(answer({ reason: 'r', tag: 'otp', params: { code: 'x'.repeat(1999) + '😀' } }), config())
+        expect(emoji.params.code).toBe('x'.repeat(1999))
+    })
+
     it('leaves out params the model could not fill', () => {
         for (const code of [null, '', '  ', 123]) {
             const verdict = readVerdict(answer({ reason: 'r', tag: 'otp', params: { code } }), config())
