@@ -29,7 +29,8 @@ export interface LogEntry {
     ms: number
 }
 
-// Each means the mail was not delivered and the sending server will try again
+// Each means the mail was not delivered. An unforwardable one is rejected; after the others
+// the sending server tries again.
 type ErrorCode = 'forward_failed' | 'action_failed' | 'unforwardable'
 
 export type Log = (level: LogLevel, entry: LogEntry) => void
@@ -47,6 +48,7 @@ export interface IncomingMail extends Forwardable {
     to: string
     headers: Headers
     canBeForwarded: boolean
+    setReject(reason: string): void
     rawSize: number
     raw: ReadableStream<Uint8Array>
 }
@@ -84,13 +86,16 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         return { webhooks: await Promise.all(config.errorActions.map((action) => postWebhook(action, context))) }
     }
 
-    // forward() would fail on every retry, so the mail is not read and the model is not asked
+    // forward() would fail on every retry, so the mail is not read and the model is not asked.
+    // Rejecting it tells the sender at once, where a failure would be retried for days and
+    // run the error actions each time.
     if (!message.canBeForwarded) {
         const { from, subject } = readHeaderMetadata(message.headers)
         const values = headerValues(from, subject, message.to)
         const reported = await reportError('unforwardable', values)
         deps.log('error', { message: 'unforwardable', error: 'unforwardable', sender_domain: values.sender_domain, ...reported, ms: deps.now() - started })
-        throw new Error('unforwardable')
+        message.setReject('This message cannot be delivered')
+        return
     }
 
     // Anything that keeps the model from deciding sends the mail to the default tag

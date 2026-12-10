@@ -9,6 +9,7 @@ const NONCE = 'EMAIL-test-nonce'
 
 function incoming(fail?: string) {
     const forwards: { to: string; headers: Record<string, string> }[] = []
+    const rejections: string[] = []
     const raw = mime()
     const message = {
         from: 'bounces+123@em.github.com',
@@ -21,8 +22,9 @@ function incoming(fail?: string) {
             if (to === fail) throw new Error('destination address is not verified')
             forwards.push({ to, headers: Object.fromEntries(headers ?? []) })
         },
+        setReject: (reason: string) => { rejections.push(reason) },
     }
-    return { message, forwards }
+    return { message, forwards, rejections }
 }
 
 // Answers the Anthropic API with the given verdict and every other host with 204
@@ -420,16 +422,18 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         expect(logs[0]![1]).toMatchObject({ error: 'forward_failed', failed_to: 'me@example.com', webhooks: [{ name: 'alert', status: 'sent' }] })
     })
 
-    // forward() would fail on every retry, so the mail is not read and the model is not asked
-    it('runs them for a message Cloudflare will not forward, from its headers alone', async () => {
-        const { message, forwards } = incoming()
+    // forward() would fail on every retry. Rejecting tells the sender at once, and the error
+    // actions run once instead of on each of what can be a hundred retries.
+    it('rejects a message Cloudflare will not forward, and runs them once from its headers alone', async () => {
+        const { message, forwards, rejections } = incoming()
         message.canBeForwarded = false
         message.headers = new Headers({ From: 'Sender <hello@example.org>', Subject: '=?UTF-8?B?Q2Fmw6k=?=' })
         Object.defineProperty(message, 'raw', { get() { throw new Error('unexpected body read') } })
         const net = network(OTP)
         const { deps: d, logs } = deps(net.fetch)
-        await expect(triage(message, ENV, config(ALERTING), d)).rejects.toThrow('unforwardable')
+        await triage(message, ENV, config(ALERTING), d)
 
+        expect(rejections).toEqual(['This message cannot be delivered'])
         expect(net.prompts).toEqual([])
         expect(forwards).toEqual([])
         expect(net.webhooks).toEqual([{ url: ALERT.url, body: { title: 'unforwardable', text: 'hello@example.org example.org Café me@example.net' } }])
@@ -438,13 +442,14 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         }]])
     })
 
-    it('logs the same without error actions', async () => {
-        const { message } = incoming()
+    it('rejects and logs the same without error actions', async () => {
+        const { message, rejections } = incoming()
         message.canBeForwarded = false
         message.headers = new Headers({ From: 'hello@example.org' })
         const net = network(OTP)
         const { deps: d, logs } = deps(net.fetch)
-        await expect(triage(message, ENV, config(), d)).rejects.toThrow('unforwardable')
+        await triage(message, ENV, config(), d)
+        expect(rejections).toHaveLength(1)
         expect(net.webhooks).toEqual([])
         expect(logs).toEqual([['error', { message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', ms: 250 }]])
     })

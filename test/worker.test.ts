@@ -8,17 +8,18 @@ afterEach(() => {
 })
 
 describe('the deployed handler', () => {
-    it('fails delivery of a message that cannot be forwarded', async () => {
+    it('rejects a message that cannot be forwarded', async () => {
         const message = {
             canBeForwarded: false, from: 'bounce@example.org', to: 'me@example.net',
             headers: new Headers({ From: 'Sender <hello@example.org>', Subject: 'Hi' }),
             get raw() { throw new Error('unexpected body read') },
             forward: vi.fn(),
+            setReject: vi.fn(),
         }
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-        await expect(createWorker(example).email!(message as unknown as ForwardableEmailMessage, {} as Env, {} as ExecutionContext))
-            .rejects.toThrow('unforwardable')
+        await createWorker(example).email!(message as unknown as ForwardableEmailMessage, {} as Env, {} as ExecutionContext)
+        expect(message.setReject).toHaveBeenCalledTimes(1)
         expect(logged).toHaveBeenCalledWith(expect.objectContaining({ error: 'unforwardable', sender_domain: 'example.org' }))
         expect(message.forward).not.toHaveBeenCalled()
     })

@@ -5,7 +5,8 @@
 default_tag = "inbox"
 
 # Actions to run when a mail was not delivered: a forward failed, or Cloudflare will not
-# forward it. Webhooks only. Each retry by the sending server runs them again.
+# forward it. Webhooks only. A failed forward is retried by the sending server, and each
+# retry runs them again.
 error_actions = ["alert"]
 
 [llm]

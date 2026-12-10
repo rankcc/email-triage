@@ -151,7 +151,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - A `${` that does not begin a `${VAR}`, or a near miss of a placeholder such as `{Code}`, is an error
   instead of being sent as written.
 - An action that neither a tag nor `error_actions` lists is an error: it is usually one left out of a tag.
-- Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
+- Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action;
+  only a message Cloudflare will not forward is rejected.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill.
 
@@ -160,11 +161,12 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
   the sending server with a temporary error, and it retries later. A retry starts over, so the
   destinations that did succeed get the message again.
-- A message Cloudflare marks as unforwardable fails the same way, without being read or sent to the
-  model, since its forward would fail on every retry.
-- `error_actions` run before either failure is reported to the sending server, so each retry of the
-  same message runs them again. They cannot run when the Worker itself is stopped, as below.
-- A Worker stopped for exceeding its CPU limit fails the same way, and nothing is forwarded. The same
+- A message Cloudflare marks as unforwardable is rejected, without being read or sent to the model.
+  Its forward would fail on every retry, so the sending server gets a permanent error and can tell
+  the sender at once.
+- `error_actions` run in both cases: once for a rejected message, and again on each retry of a
+  failed forward. They cannot run when the Worker itself is stopped, as below.
+- A Worker stopped for exceeding its CPU limit fails like a failed forward, and nothing is forwarded. The same
   message costs the same CPU on every retry, so the retries fail until the sender gives up and bounces
   it. A fixed deployment lets the pending retries through.
 - A failed webhook is logged and does not fail the invocation, since a retry would forward the message
