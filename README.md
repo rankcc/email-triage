@@ -80,7 +80,6 @@ actions = ["inbox"]
 | Key | Required | Meaning |
 |---|---|---|
 | `default` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
-| `unforwardable_webhook` | no | Name of the webhook to notify when Cloudflare marks a message as unforwardable |
 
 To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
 labelled in `X-Triage`. Add the other actions once the labels look right.
@@ -146,7 +145,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - A `${` that does not begin a `${VAR}`, or a near miss of a placeholder such as `{Code}`, is an error
   instead of being sent as written.
-- An action that no tag lists (and `unforwardable_webhook` does not name) is an error: it is usually one left out of a tag.
+- An action that no tag lists is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
 - A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
@@ -157,10 +156,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
   the sending server with a temporary error, and it retries later. A retry starts over, so the
   destinations that did succeed get the message again.
-- If Cloudflare marks a message as unforwardable, the Worker skips classification and forwarding.
-  Set the top-level `unforwardable_webhook = "notice"` to use an `[actions.notice]` webhook on this path.
-  Its body can use `{from}`, `{sender_domain}`, `{subject}` and `{to}`. Successful notification completes
-  the invocation. A missing or unsuccessful notification fails delivery for retry.
+- A message Cloudflare marks as unforwardable fails the same way, without being read or sent to the
+  model, since its forward would fail on every retry.
 - A Worker stopped for exceeding its CPU limit fails the same way, and nothing is forwarded. The same
   message costs the same CPU on every retry, so the retries fail until the sender gives up and bounces
   it. A fixed deployment lets the pending retries through.
@@ -186,14 +183,11 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent |
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
-| `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
+| `error` | `forward_failed` for a failed delivery, `action_failed` for another action exception, or `unforwardable` for a message Cloudflare will not forward, logged with `message` and `sender_domain` only |
 | `detail` | Cloudflare's reason for a failed forward, as one line of up to 200 characters |
 | `ms` | Time taken |
 
-A message Cloudflare marks as unforwardable logs `unforwardable` as its `message`, with `sender_domain`
-and the notification's `webhooks` entry: a warning when the notification was sent, an error otherwise.
-
-The level is error when a forward failed, warning on a fallback or a webhook
+The level is error when a forward failed or the message is unforwardable, warning on a fallback or a webhook
 that was not sent, and info otherwise. `observability` is on in `wrangler.jsonc`, so Cloudflare keeps these in
 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 

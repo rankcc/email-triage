@@ -113,6 +113,10 @@ describe('parseConfig', () => {
 
     describe('default', () => {
         // A trial run is every tag listing the inbox; a switch for it would be a second way to say that
+        it('has no webhook of its own for mail that cannot be forwarded', () => {
+            expect(failure(edit('default = "important"', 'default = "important"\nunforwardable_webhook = "sms"'))).toBe('unknown key "unforwardable_webhook"')
+        })
+
         it('has no mode setting', () => {
             expect(failure(edit('default = "important"', 'mode = "tag"\ndefault = "important"'))).toBe('unknown key "mode"')
         })
@@ -271,10 +275,6 @@ describe('parseConfig', () => {
 
         it('rejects an action that nothing uses, which is usually one left out of a tag', () => {
             expect(failure(edit('actions = ["main", "sms"]', 'actions = ["main"]'))).toBe('actions.sms is not used by any tag')
-            const hook = edit('actions = ["main", "sms"]', 'actions = ["main"]')
-                .replace('{code} {sender_domain}', '{sender_domain}')
-                .replace('default = "important"', 'default = "important"\nunforwardable_webhook = "sms"')
-            expect(() => parseConfig(hook)).not.toThrow()
         })
 
         it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {

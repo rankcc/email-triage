@@ -38,7 +38,6 @@ export interface Tag {
 }
 
 export interface Config {
-    unforwardableWebhook?: WebhookAction
     default: Tag
     llm: LlmConfig
     tags: Tag[]
@@ -86,7 +85,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['default', 'llm', 'actions', 'tags', 'unforwardable_webhook'], '')
+    onlyKeys(root, ['default', 'llm', 'actions', 'tags'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -99,24 +98,12 @@ export function parseConfig(source: string): Config {
     const fallback = tags.find((tag) => tag.name === root.default)
     if (fallback === undefined) fail(`default: no tag ${JSON.stringify(root.default)}`)
 
-    const config: Config = { default: fallback, llm, tags }
-    if (root.unforwardable_webhook !== undefined) {
-        const hook = typeof root.unforwardable_webhook === 'string' ? actions.get(root.unforwardable_webhook) : undefined
-        if (hook?.action.type !== 'webhook') fail('unforwardable_webhook must name a webhook action')
-        for (const [name, used] of hook.placeholders) {
-            if (name === 'tag' || !(BUILT_INS as readonly string[]).includes(name)) {
-                fail(`${used}: {${name}} is unavailable for unforwardable_webhook`)
-            }
-        }
-        config.unforwardableWebhook = hook.action
-    }
-
     // An action nothing runs is usually one left out of a tag's list, which would otherwise pass in silence
-    const used = new Set<Action>([...tags.flatMap((tag) => tag.actions), ...(config.unforwardableWebhook ? [config.unforwardableWebhook] : [])])
+    const used = new Set<Action>(tags.flatMap((tag) => tag.actions))
     for (const [name, { action }] of actions) {
         if (!used.has(action)) fail(`actions.${name} is not used by any tag`)
     }
-    return config
+    return { default: fallback, llm, tags }
 }
 
 function readLlm(value: unknown): LlmConfig {
