@@ -114,6 +114,22 @@ describe('runActions', () => {
                 expect(result.webhooks[0]).toEqual({ name: 'sms', status: 'failed', error: 'the url is not valid' })
             }
         })
+        // A variable written as a JSON number in the Worker's config arrives as a number
+        it('fills a reference from a numeric variable', async () => {
+            const { message } = fakeMessage()
+            const { fetch, requests } = fakeFetch()
+            const hook = { ...SMS, url: 'https://notify.example.com:${PORT}/hook' }
+            const result = await runActions([hook], { message, fetch, headers: HEADERS, values: VALUES, env: { ...ENV, PORT: 8443 } })
+            expect(requests.map(request => request.url)).toEqual(['https://notify.example.com:8443/hook'])
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'sent' }])
+        })
+        it.each([true, { get: () => null }, null])('says so when a variable is neither text nor a number: %j', async (value) => {
+            const { message } = fakeMessage()
+            const { fetch, requests } = fakeFetch()
+            const result = await runActions([SMS], { message, fetch, headers: HEADERS, values: VALUES, env: { NOTIFY_TOKEN: value } })
+            expect(result.webhooks).toEqual([{ name: 'sms', status: 'failed', error: 'NOTIFY_TOKEN is not a string or a number' }])
+            expect(requests).toHaveLength(0)
+        })
         // The status line is the answer: a body that cannot be drained afterwards does not undo it
         it('counts a webhook as sent once it answered 2xx, even if discarding the body fails', async () => {
             const { message } = fakeMessage()

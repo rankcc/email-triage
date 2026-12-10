@@ -26,7 +26,9 @@ export class MissingEnv extends Error {}
 export function expandEnv(text: string, env: Record<string, unknown>): string {
     return text.replaceAll(ENV_REF, (_, name: string) => {
         const value = env[name]
-        if (typeof value !== 'string') throw new MissingEnv(`${name} is not set`)
-        return value
+        if (typeof value === 'string') return value
+        // A variable written as a JSON number in the Worker's config arrives as a number
+        if (typeof value === 'number') return String(value)
+        throw new MissingEnv(value === undefined ? `${name} is not set` : `${name} is not a string or a number`)
     })
 }

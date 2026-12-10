@@ -125,8 +125,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 | `headers` | no | A table of header values, which may use `${VAR}` |
 | `body` | yes | A table posted as JSON. Its strings may use placeholders |
 
-- `${VAR}` is replaced with the Worker variable or secret `VAR` when the webhook runs. It is allowed
-  only in `url` and `headers`, so secrets stay out of bodies.
+- `${VAR}` is replaced with the Worker variable or secret `VAR`, a string or a number, when the
+  webhook runs. It is allowed only in `url` and `headers`, so secrets stay out of bodies.
 - Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
   `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
   message was delivered to) and the params of the tag. The header values are held to one line of
