@@ -308,6 +308,24 @@ describe('parseConfig', () => {
             expect(failure(source)).toBe('actions.sms.body.level: ${...} is only allowed in url and headers')
         })
 
+        // A mistyped name would be sent as written: the receiver gets the literal text on every mail
+        it.each(['${NOTIFY-TOKEN}', '${NOTIFY_TOKEN', '${ NOTIFY_TOKEN }', '${}'])('rejects the malformed reference %s', reference => {
+            const header = edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', `Authorization = "Bearer ${reference}"`)
+            expect(failure(header)).toBe('actions.sms.headers.Authorization: "${" must begin a reference such as ${NAME}, named with letters, digits and _')
+            const url = edit('webhook?channels=voice', `webhook?token=${reference}`)
+            expect(failure(url)).toBe('actions.sms.url: "${" must begin a reference such as ${NAME}, named with letters, digits and _')
+        })
+
+        it.each(['{Code}', '{sender-domain}', '{ code }'])('rejects the malformed placeholder %s', placeholder => {
+            const source = edit('title = "{code} {sender_domain}"', `title = "${placeholder}"`)
+            expect(failure(source)).toBe(`actions.sms.body.title: ${placeholder} is not a placeholder; names use lowercase letters, digits and _`)
+        })
+
+        it('leaves braces that do not look like a placeholder alone', () => {
+            const source = edit('level = "high"', 'level = "{} { a b } {1} $5"')
+            expect(() => parseConfig(source)).not.toThrow()
+        })
+
         it('requires headers to be strings and a body table', () => {
             expect(failure(edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', 'Retry = 3'))).toBe('actions.sms.headers.Retry must be a string')
             const body = VALID.split('\n').find((line) => line.startsWith('body = '))!

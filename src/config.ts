@@ -57,6 +57,9 @@ const QUOTED_LOCAL = /^"(?:[^"\\\p{Cc}\p{Cs}]|\\[\x20-\x7e])*"$/u
 const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
 export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
+// Near misses of the two forms above, which would otherwise be sent as written
+const BROKEN_REF = /\$\{(?![A-Za-z_][A-Za-z0-9_]*\})/
+const BROKEN_PLACEHOLDER = /\{(?![a-z][a-z0-9_]*\})\s*[A-Za-z_][\w-]*\s*\}/
 // HTTP's token characters (RFC 9110); fetch rejects any other name on every run
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
@@ -211,6 +214,7 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 function readWebhook(name: string, entry: Table, where: string, placeholders: Placeholders): WebhookAction {
     if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
     noPlaceholders(entry.url, `${where}.url`)
+    wholeRefs(entry.url, `${where}.url`)
     // A reference at the start can supply the entire URL. Elsewhere "1" stands in for it, being
     // valid as a host, a port and a path. The expanded value is checked again before sending.
     if (entry.url.search(ENV_REF) !== 0 && !isHttps(entry.url.replaceAll(ENV_REF, '1'))) {
@@ -228,6 +232,7 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
             if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
             if (/[\r\n\0]/.test(text)) fail(`${where}.headers.${header} must be one line`)
             noPlaceholders(text, `${where}.headers.${header}`)
+            wholeRefs(text, `${where}.headers.${header}`)
             if (!isHeaderValue(text.replaceAll(ENV_REF, 'x'))) fail(`${where}.headers.${header} is not a valid HTTP header value`)
             headers.push([header, text])
         }
@@ -243,6 +248,8 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
 function readJson(value: unknown, where: string, placeholders: Placeholders): Json {
     if (typeof value === 'string') {
         if (value.includes('${')) fail(`${where}: \${...} is only allowed in url and headers`)
+        const broken = BROKEN_PLACEHOLDER.exec(value)
+        if (broken !== null) fail(`${where}: ${broken[0]} is not a placeholder; names use lowercase letters, digits and _`)
         for (const [, name] of value.matchAll(PLACEHOLDER)) {
             if (!placeholders.has(name!)) placeholders.set(name!, where)
         }
@@ -327,6 +334,10 @@ function tagActions(
 function noPlaceholders(text: string, where: string): void {
     const match = text.replaceAll(ENV_REF, '').match(PLACEHOLDER)
     if (match !== null) fail(`${where}: placeholders such as ${match[0]} are only allowed in body`)
+}
+
+function wholeRefs(text: string, where: string): void {
+    if (BROKEN_REF.test(text)) fail(`${where}: "\${" must begin a reference such as \${NAME}, named with letters, digits and _`)
 }
 
 export function isHttps(url: string): boolean {
