@@ -6,7 +6,7 @@ are set in one TOML file. The rules that keep mail safe are in code, so no confi
 
 ```text
 Email Routing ──→ read the message ──→ the model picks a tag ──→ the tag's actions
-                  (body, sender auth)   and copies its params     forward · webhook
+                  (headers, body)       and copies its params     forward · webhook
 ```
 
 Every forwardable message goes to the model. Anthropic and OpenAI are supported,
@@ -17,15 +17,11 @@ each through its official SDK with structured JSON output.
 1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
-   the plain-text body when it contains text, otherwise it gets the HTML markup. SPF and DMARC
-   results come from the first `Authentication-Results` field, and only when Cloudflare wrote it
-   (authserv-id `mx.cloudflare.net`). A field that strays from the
-   [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601) syntax, or gives two MAIL FROM or DMARC
-   results, is not read at all.
+   the plain-text body when it contains text, otherwise it gets the HTML markup. It is not told the
+   SPF, DKIM or DMARC results, so a tag should not depend on a sender being who it claims to be.
 2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
-   random nonce, including the envelope sender and recipient addresses. Receiver authentication results
-   sit outside that boundary. SPF is labeled for MAIL FROM. The answer must match a JSON schema.
+   random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.

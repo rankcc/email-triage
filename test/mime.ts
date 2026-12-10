@@ -1,7 +1,5 @@
 // Builds raw RFC 5322 messages for tests, with only the structure the triage reads
 export interface TestMail {
-    // Raw header lines placed first, in order, e.g. Authentication-Results
-    prepend?: string[]
     from?: string | undefined
     to?: string | undefined
     subject?: string | undefined
@@ -18,7 +16,7 @@ export const DEFAULT_MAIL = {
 }
 
 export function mime(mail: TestMail = DEFAULT_MAIL): string {
-    const lines = [...(mail.prepend ?? [])]
+    const lines: string[] = []
     if (mail.from !== undefined) lines.push(`From: ${mail.from}`)
     if (mail.to !== undefined) lines.push(`To: ${mail.to}`)
     if (mail.subject !== undefined) lines.push(`Subject: ${encodeWord(mail.subject)}`)
