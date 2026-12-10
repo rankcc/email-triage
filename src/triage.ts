@@ -26,6 +26,8 @@ export interface LogEntry {
     fallback?: FallbackDiagnostic['fallback']
     provider_status?: number
     error?: 'forward_failed' | 'action_failed'
+    // The runtime's reason for a failed forward
+    detail?: string
     ms: number
 }
 
@@ -47,6 +49,7 @@ export interface IncomingMail extends Forwardable {
 }
 
 const MAX_HEADER_TEXT = 200
+const MAX_DETAIL = 200
 const TRIAGE_HEADERS = ['x-triage', 'x-triage-reason']
 
 interface FallbackDiagnostic {
@@ -123,7 +126,9 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         outcome = await runActions(acting.actions, { message, headers, values, env, fetch: deps.fetch })
     } catch (caught) {
         if (caught instanceof ForwardError) {
-            deps.log('error', { ...entry(), error: 'forward_failed', forwarded: caught.forwarded, failed_to: caught.failedTo })
+            const cause = caught.cause instanceof Error ? caught.cause.message : String(caught.cause)
+            const detail = cause.replaceAll(/\s+/g, ' ').slice(0, MAX_DETAIL)
+            deps.log('error', { ...entry(), error: 'forward_failed', detail, forwarded: caught.forwarded, failed_to: caught.failedTo })
         } else {
             deps.log('error', { ...entry(), error: 'action_failed' })
         }

@@ -191,6 +191,7 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict` or `triage_error`, as in `X-Triage-Reason` |
 | `provider_status` | The HTTP status code when the model provider reports one on failure |
 | `error` | `forward_failed` for a failed delivery, or `action_failed` for another action exception |
+| `detail` | Cloudflare's reason for a failed forward, as one line of up to 200 characters |
 | `ms` | Time taken |
 
 A message Cloudflare marks as unforwardable logs `unforwardable` as its `message`, with `sender_domain`

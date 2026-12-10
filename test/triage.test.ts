@@ -340,6 +340,14 @@ describe('when the model cannot decide', () => {
 })
 
 describe('when a forward fails', () => {
+    it('logs a long reason as one bounded line', async () => {
+        const { message } = incoming()
+        message.forward = async () => { throw new Error('550 5.7.1 rejected\r\n' + 'x'.repeat(500)) }
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        await expect(triage(message, ENV, config(), d)).rejects.toThrow('forward_failed')
+        expect(logs[0]![1].detail).toBe('550 5.7.1 rejected ' + 'x'.repeat(181))
+    })
+
     it.each([
         ['me@example.com', []],
         ['ads@example.com', ['me@example.com']],
@@ -354,8 +362,10 @@ describe('when a forward fails', () => {
         expect(net.webhooks).toEqual([])
         expect(logs).toHaveLength(1)
         expect(logs[0]![0]).toBe('error')
-        expect(logs[0]![1]).toMatchObject({ tag: 'otp', error: 'forward_failed', forwarded: delivered, failed_to: failedTo })
-        expect(JSON.stringify(logs)).not.toContain('destination address is not verified')
+        // The runtime's reason tells an unverified address from a rate limit or a rejected header
+        expect(logs[0]![1]).toMatchObject({
+            tag: 'otp', error: 'forward_failed', detail: 'destination address is not verified', forwarded: delivered, failed_to: failedTo,
+        })
     })
 
     it('keeps the reason for a fallback next to the forward error', async () => {

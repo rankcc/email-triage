@@ -73,6 +73,7 @@ describe('runActions', () => {
         const { fetch, requests } = fakeFetch()
         await expect(runActions([SMS, MAIN, COPY], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })).rejects.toMatchObject({
             message: 'forward_failed', forwarded: ['me@example.com'], failedTo: 'archive@example.com',
+            cause: new Error('destination address is not verified'),
         })
         expect(requests).toHaveLength(0)
     })

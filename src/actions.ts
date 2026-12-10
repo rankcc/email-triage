@@ -18,8 +18,8 @@ export interface Outcome {
 }
 
 export class ForwardError extends Error {
-    constructor(readonly forwarded: string[], readonly failedTo: string) {
-        super('forward_failed')
+    constructor(readonly forwarded: string[], readonly failedTo: string, cause: unknown) {
+        super('forward_failed', { cause })
     }
 }
 
@@ -46,8 +46,8 @@ export async function runActions(actions: Action[], context: ActionContext): Pro
         if (sent.has(key)) continue
         try {
             await context.message.forward(action.to, new Headers(context.headers))
-        } catch {
-            throw new ForwardError(forwarded, action.to)
+        } catch (cause) {
+            throw new ForwardError(forwarded, action.to, cause)
         }
         forwarded.push(action.to)
         sent.add(key)
