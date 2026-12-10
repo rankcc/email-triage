@@ -110,13 +110,11 @@ describe('buildPrompt', () => {
         expect(prompt.user).toContain(`Subject: ${'x'.repeat(512)}\n`)
     })
 
-    it.each(['"amount in GBP"', '{ description = "amount in GBP" }'])(
-        'includes the requested extraction format when amount = %s', (amount) => {
-            const cfg = config(TOML.replace('params = { code', `params = { amount = ${amount}, code`))
-            const prompt = buildPrompt(cfg, { ...MAIL, text: 'Total: £25' }, NONCE)
-            expect(prompt.system).toContain('amount: amount in GBP\n')
-        },
-    )
+    it('includes the extraction format a param asks for', () => {
+        const cfg = config(TOML.replace('params = { code', 'params = { amount = "amount in GBP", code'))
+        const prompt = buildPrompt(cfg, { ...MAIL, text: 'Total: £25' }, NONCE)
+        expect(prompt.system).toContain('amount: amount in GBP\n')
+    })
 
     describe('the output schema', () => {
         it('allows only the configured tags and every param, each null or a string', () => {

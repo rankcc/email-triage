@@ -177,8 +177,11 @@ describe('parseConfig', () => {
             expect(() => parseConfig(edit('default_tag = "important"', 'default_tag = "otp"'))).not.toThrow()
         })
 
-        it('rejects unsupported options on extraction fields', () => {
-            expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = true }'))).toMatch(/unknown key/)
+        // One way to write a param: its name and what to extract
+        it.each(['{ description = "code" }', '6', '""', '"  "'])('takes a param as a description string, not %s', (value) => {
+            expect(failure(edit('code = "the verification code"', `code = ${value}`))).toBe(
+                'tags[0] (otp): param "code" must be a string describing what to extract',
+            )
         })
         it('requires at least one', () => {
             const source = 'default_tag = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
@@ -212,9 +215,6 @@ describe('parseConfig', () => {
             )
             expect(failure(edit('params = { code = "the verification code" }', 'params = { code = "x", subject = "y" }'))).toBe(
                 'tags[0] (otp): param "subject" is built in',
-            )
-            expect(failure(edit('params = { code = "the verification code" }', 'params = { code = 6 }'))).toBe(
-                'tags[0] (otp): param "code" needs a description',
             )
         })
     })

@@ -264,13 +264,8 @@ function readParams(value: unknown, where: string): Tag['params'] {
     for (const [name, spec] of Object.entries(value)) {
         if (!PARAM.test(name)) fail(`${where}: param ${JSON.stringify(name)} must match ${PARAM}`)
         if ((BUILT_INS as readonly string[]).includes(name)) fail(`${where}: param "${name}" is built in`)
-        let description: unknown = spec
-        if (isTable(spec)) {
-            onlyKeys(spec, ['description'], `${where}.params.${name}`)
-            description = spec.description
-        }
-        if (typeof description !== 'string' || description.trim() === '') fail(`${where}: param "${name}" needs a description`)
-        params[name] = description
+        if (typeof spec !== 'string' || spec.trim() === '') fail(`${where}: param "${name}" must be a string describing what to extract`)
+        params[name] = spec
     }
     return params
 }
