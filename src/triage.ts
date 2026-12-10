@@ -88,8 +88,9 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
 
     // forward() would fail on every retry, so the mail is not read and the model is not asked.
     // Rejecting it tells the sender at once, where a failure would be retried for days and
-    // run the error actions each time.
-    if (!message.canBeForwarded) {
+    // run the error actions each time. Only an explicit false counts, so a runtime without the
+    // property cannot turn all mail away.
+    if (message.canBeForwarded === false) {
         const { from, subject } = readHeaderMetadata(message.headers)
         const values = headerValues(from, subject, message.to)
         const reported = await reportError('unforwardable', values)

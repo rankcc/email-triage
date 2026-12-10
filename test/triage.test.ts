@@ -454,6 +454,16 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         expect(logs).toEqual([['error', { message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', ms: 250 }]])
     })
 
+    // Only an explicit false rejects: a runtime without the property must not turn all mail away
+    it('treats a message without canBeForwarded as forwardable', async () => {
+        const { message, forwards, rejections } = incoming()
+        Reflect.deleteProperty(message, 'canBeForwarded')
+        const net = network(OTP)
+        await triage(message, ENV, config(), deps(net.fetch).deps)
+        expect(rejections).toEqual([])
+        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm')
+    })
+
     it('reports an error action that fails without losing the error it was reporting', async () => {
         const { message } = incoming('me@example.com')
         const net = network(OTP)
