@@ -98,9 +98,9 @@ labelled in `X-Triage`. Add the other actions once the labels look right.
 | `prompt` | no | Your own instructions to the model, placed after the tag list as written: which tag takes mail that fits none, which senders always matter. A `"""` string can span lines |
 | `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
-The prompt also limits each header field value to 512 UTF-16 units (separately for a sender's
-display name and address) and includes up to 16 attachment names of up to 128 units each, with a
-count of any left out.
+The prompt also holds each header field value to one line of 512 UTF-16 units (separately for a
+sender's display name and address) and includes up to 16 attachment names of up to 128 units each,
+with a count of any left out.
 
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
@@ -129,8 +129,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   only in `url` and `headers`, so secrets stay out of bodies.
 - Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
   `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
-  message was delivered to) and the params of the tag. The header values are cut at 512 UTF-16
-  units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
+  message was delivered to) and the params of the tag. The header values are held to one line of
+  512 UTF-16 units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
 - A webhook in `error_actions` gets `{error}` (`forward_failed`, `action_failed` or `unforwardable`)
   with `{from}`, `{sender_domain}`, `{subject}` and `{to}`. It has no `{tag}` or params, since the

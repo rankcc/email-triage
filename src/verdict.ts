@@ -1,5 +1,5 @@
 import type { Config, Tag } from './config'
-import { cut } from './mail'
+import { oneLine } from './mail'
 
 export interface Verdict {
     tag: Tag
@@ -33,7 +33,7 @@ export function readVerdict(text: string, config: Config): Verdict {
     for (const param of Object.keys(tag.params)) {
         const value = Object.hasOwn(values, param) ? values[param] : undefined
         if (typeof value !== 'string') continue
-        const line = cut(value.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim(), MAX_PARAM_CHARS)
+        const line = oneLine(value, MAX_PARAM_CHARS)
         if (line !== '') kept[param] = line
     }
     return { tag, params: kept, reason: typeof reason === 'string' ? reason : '' }

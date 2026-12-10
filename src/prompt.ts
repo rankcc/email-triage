@@ -1,5 +1,5 @@
 import type { Config } from './config'
-import { cut, type Mail, MAX_HEADER_CHARS } from './mail'
+import { cut, type Mail, oneLine } from './mail'
 
 export type JsonSchema = Record<string, unknown>
 
@@ -45,9 +45,9 @@ function system(config: Config): string {
 }
 
 function user(mail: Mail, maxBodyChars: number, nonce: string): string {
-    const address = cut(mail.from, MAX_HEADER_CHARS)
-    const from = mail.fromName === '' ? address : `${cut(mail.fromName, MAX_HEADER_CHARS)} <${address}>`
-    const filenames = mail.attachments.slice(0, MAX_FILENAMES).map((name) => cut(name, MAX_FILENAME_CHARS))
+    const address = oneLine(mail.from)
+    const from = mail.fromName === '' ? address : `${oneLine(mail.fromName)} <${address}>`
+    const filenames = mail.attachments.slice(0, MAX_FILENAMES).map((name) => oneLine(name, MAX_FILENAME_CHARS))
     // The file that matters may be past the limit, so the model is told the list is not whole
     if (mail.attachments.length > MAX_FILENAMES) filenames.push(`and ${mail.attachments.length - MAX_FILENAMES} more`)
     const lines = [
@@ -55,10 +55,10 @@ function user(mail: Mail, maxBodyChars: number, nonce: string): string {
         '',
         nonce,
         `From: ${from}`,
-        `Delivered to: ${cut(mail.to, MAX_HEADER_CHARS)}`,
-        `Envelope sender: ${cut(mail.envelopeFrom, MAX_HEADER_CHARS)}`,
-        `Subject: ${cut(mail.subject, MAX_HEADER_CHARS)}`,
-        `Date: ${cut(mail.date, MAX_HEADER_CHARS)}`,
+        `Delivered to: ${oneLine(mail.to)}`,
+        `Envelope sender: ${oneLine(mail.envelopeFrom)}`,
+        `Subject: ${oneLine(mail.subject)}`,
+        `Date: ${oneLine(mail.date)}`,
         `Attachments: ${filenames.length > 0 ? filenames.join(', ') : 'none'}`,
     ]
 

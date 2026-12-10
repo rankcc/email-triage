@@ -48,7 +48,7 @@ async function withoutStyles(html: string): Promise<string> {
 }
 
 // How much of a header value leaves the Worker, in the prompt or in a webhook body
-export const MAX_HEADER_CHARS = 512
+const MAX_HEADER_CHARS = 512
 
 export function cut(text: string, max: number): string {
     if (text.length <= max) return text
@@ -57,13 +57,19 @@ export function cut(text: string, max: number): string {
     return text.slice(0, end)
 }
 
-// The header values a webhook body can quote. The sender wrote them at any length, so they are cut.
+// A short value the sender wrote, as it leaves the Worker: one line, since a decoded header or
+// a model's answer can carry line breaks and control characters, and cut, since it has any length
+export function oneLine(text: string, max = MAX_HEADER_CHARS): string {
+    return cut(text.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim(), max)
+}
+
+// The header values a webhook body can quote
 export function headerValues(from: string, subject: string, to: string): Record<'from' | 'sender_domain' | 'subject' | 'to', string> {
     return {
-        from: cut(from, MAX_HEADER_CHARS),
-        sender_domain: cut(senderDomain(from), MAX_HEADER_CHARS),
-        subject: cut(subject, MAX_HEADER_CHARS),
-        to: cut(to, MAX_HEADER_CHARS),
+        from: oneLine(from),
+        sender_domain: oneLine(senderDomain(from)),
+        subject: oneLine(subject),
+        to: oneLine(to),
     }
 }
 

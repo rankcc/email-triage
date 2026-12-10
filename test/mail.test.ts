@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readMail, senderDomain } from '../src/mail'
+import { headerValues, readMail, senderDomain } from '../src/mail'
 import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENVELOPE = { from: 'bounces+123@em.github.com', to: 'me@example.net' }
@@ -85,6 +85,23 @@ describe('readMail', () => {
     it('copes with a mail that has no From, Subject or body', async () => {
         const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
         expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
+    })
+})
+
+describe('headerValues', () => {
+    // An encoded-word can carry line breaks and control characters into a decoded header
+    it('holds each value to one line', () => {
+        expect(headerValues('a\u0000b@Example.org\r\n', ' Code\r\n\t482913\u0007 \u2028now', 'me@example.net\n')).toEqual({
+            from: 'a b@Example.org',
+            sender_domain: 'example.org',
+            subject: 'Code 482913 now',
+            to: 'me@example.net',
+        })
+    })
+
+    it('cuts each value at 512 characters', () => {
+        const values = headerValues(`${'a'.repeat(600)}@example.org`, 's'.repeat(600), 't'.repeat(600))
+        expect(values).toEqual({ from: 'a'.repeat(512), sender_domain: 'example.org', subject: 's'.repeat(512), to: 't'.repeat(512) })
     })
 })
 

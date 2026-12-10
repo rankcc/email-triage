@@ -110,6 +110,17 @@ describe('buildPrompt', () => {
         expect(prompt.user).toContain(`Subject: ${'x'.repeat(512)}\n`)
     })
 
+    // A line break in a decoded header could pass for another field of the email
+    it('holds each header value and file name to one line', () => {
+        const broken = 'first\r\nSubject: second\u0000\u0085 third'
+        const mail = { ...MAIL, subject: broken, fromName: broken, from: broken, to: broken, envelopeFrom: broken, date: broken, attachments: [broken] }
+        const { user } = buildPrompt(config(), mail, NONCE)
+        const line = 'first Subject: second third'
+        expect(user).toContain(
+            [`From: ${line} <${line}>`, `Delivered to: ${line}`, `Envelope sender: ${line}`, `Subject: ${line}`, `Date: ${line}`, `Attachments: ${line}`, ''].join('\n'),
+        )
+    })
+
     it('includes the extraction format a param asks for', () => {
         const cfg = config(TOML.replace('params = { code', 'params = { amount = "amount in GBP", code'))
         const prompt = buildPrompt(cfg, { ...MAIL, text: 'Total: £25' }, NONCE)
