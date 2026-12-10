@@ -87,7 +87,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         }
     }
 
-    const tag = verdict?.tag ?? config.default
+    const tag = verdict?.tag ?? config.defaultTag
     const by = verdict === undefined ? 'fallback' : 'llm'
 
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}` }

@@ -2,7 +2,7 @@
 # README.md describes every key.
 
 # The tag for every mail the model fails to decide
-default = "inbox"
+default_tag = "inbox"
 
 [llm]
 provider = "anthropic"            # or "openai"

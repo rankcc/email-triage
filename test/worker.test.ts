@@ -26,7 +26,7 @@ describe('the deployed handler', () => {
     })
 
     it('rejects a broken config when built, before any mail arrives', () => {
-        expect(() => createWorker('default = "inbox"')).toThrow('llm is required')
+        expect(() => createWorker('default_tag = "inbox"')).toThrow('llm is required')
     })
 
     it('handles mail with the runtime fetch, a fresh nonce and the console as log', async () => {

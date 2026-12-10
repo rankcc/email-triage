@@ -38,7 +38,7 @@ export interface Tag {
 }
 
 export interface Config {
-    default: Tag
+    defaultTag: Tag
     llm: LlmConfig
     tags: Tag[]
 }
@@ -85,7 +85,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['default', 'llm', 'actions', 'tags'], '')
+    onlyKeys(root, ['default_tag', 'llm', 'actions', 'tags'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -94,16 +94,16 @@ export function parseConfig(source: string): Config {
         fail('anthropic supports at most 16 distinct extraction params across all tags')
     }
 
-    if (root.default === undefined) fail('default is required')
-    const fallback = tags.find((tag) => tag.name === root.default)
-    if (fallback === undefined) fail(`default: no tag ${JSON.stringify(root.default)}`)
+    if (root.default_tag === undefined) fail('default_tag is required')
+    const defaultTag = tags.find((tag) => tag.name === root.default_tag)
+    if (defaultTag === undefined) fail(`default_tag: no tag ${JSON.stringify(root.default_tag)}`)
 
     // An action nothing runs is usually one left out of a tag's list, which would otherwise pass in silence
     const used = new Set<Action>(tags.flatMap((tag) => tag.actions))
     for (const [name, { action }] of actions) {
         if (!used.has(action)) fail(`actions.${name} is not used by any tag`)
     }
-    return { default: fallback, llm, tags }
+    return { defaultTag, llm, tags }
 }
 
 function readLlm(value: unknown): LlmConfig {

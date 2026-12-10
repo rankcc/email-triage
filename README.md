@@ -45,7 +45,7 @@ and parsed at startup, so a broken file fails the deploy and the running version
 Start from [`email-triage.example.toml`](email-triage.example.toml).
 
 ```toml
-default = "inbox"
+default_tag = "inbox"
 
 [llm]
 provider = "anthropic"
@@ -79,7 +79,7 @@ actions = ["inbox"]
 
 | Key | Required | Meaning |
 |---|---|---|
-| `default` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
+| `default_tag` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
 
 To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
 labelled in `X-Triage`. Add the other actions once the labels look right.

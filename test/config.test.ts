@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ConfigError, parseConfig } from '../src/config'
 
 const VALID = `
-default = "important"
+default_tag = "important"
 
 [llm]
 provider = "anthropic"
@@ -69,7 +69,7 @@ describe('parseConfig', () => {
             maxBodyChars: 20_000,
         })
         expect(config.tags.map((tag) => tag.name)).toEqual(['otp', 'ad', 'important'])
-        expect(config.default.name).toBe('important')
+        expect(config.defaultTag.name).toBe('important')
 
         const otp = config.tags[0]!
         expect(otp.description).toBe('One-time codes')
@@ -97,12 +97,12 @@ describe('parseConfig', () => {
     })
 
     it('reports TOML syntax errors as config errors', () => {
-        expect(failure('default = ')).toMatch(/^invalid TOML/)
+        expect(failure('default_tag = ')).toMatch(/^invalid TOML/)
     })
 
     describe('rejects unknown keys', () => {
         it.each([
-            ['at the top level', edit('default = "important"', 'default = "important"\nfallback = "ad"'), /^unknown key "fallback"$/],
+            ['at the top level', edit('default_tag = "important"', 'default_tag = "important"\nfallback = "ad"'), /^unknown key "fallback"$/],
             ['in llm', edit('effort = "low"', 'effort = "low"\ntemperature = 0'), /^llm: unknown key "temperature"$/],
             ['in an action', edit('to = "ads@example.com"', 'to = "ads@example.com"\ncc = "x@example.com"'), /^actions\.ads: unknown key "cc"$/],
             ['in a tag', edit('description = "Marketing"', 'description = "Marketing"\npriority = 1'), /^tags\[1\] \(ad\): unknown key "priority"$/],
@@ -114,16 +114,20 @@ describe('parseConfig', () => {
     describe('default', () => {
         // A trial run is every tag listing the inbox; a switch for it would be a second way to say that
         it('has no webhook of its own for mail that cannot be forwarded', () => {
-            expect(failure(edit('default = "important"', 'default = "important"\nunforwardable_webhook = "sms"'))).toBe('unknown key "unforwardable_webhook"')
+            expect(failure(edit('default_tag = "important"', 'default_tag = "important"\nunforwardable_webhook = "sms"'))).toBe('unknown key "unforwardable_webhook"')
         })
 
         it('has no mode setting', () => {
-            expect(failure(edit('default = "important"', 'mode = "tag"\ndefault = "important"'))).toBe('unknown key "mode"')
+            expect(failure(edit('default_tag = "important"', 'mode = "tag"\ndefault_tag = "important"'))).toBe('unknown key "mode"')
+        })
+
+        it('goes by default_tag, the name that says what it holds', () => {
+            expect(failure(edit('default_tag = "important"', 'default = "important"'))).toBe('unknown key "default"')
         })
 
         it('requires the default to name a tag', () => {
-            expect(failure(edit('default = "important"\n', ''))).toBe('default is required')
-            expect(failure(edit('default = "important"', 'default = "other"'))).toBe('default: no tag "other"')
+            expect(failure(edit('default_tag = "important"\n', ''))).toBe('default_tag is required')
+            expect(failure(edit('default_tag = "important"', 'default_tag = "other"'))).toBe('default_tag: no tag "other"')
         })
     })
 
@@ -164,20 +168,20 @@ describe('parseConfig', () => {
             const extra = Array.from({ length: 15 }, (_, i) => `p${i} = "value"`).join(', ')
             const permitted = edit('tag = "ad"', `tag = "ad"\nparams = { code = "shared", ${extra} }`)
             expect(() => parseConfig(permitted)).not.toThrow()
-            const tooMany = edit('tag = "important"', 'tag = "important"\nparams = { extra = "value" }', permitted)
+            const tooMany = edit('[[tags]]\ntag = "important"', '[[tags]]\ntag = "important"\nparams = { extra = "value" }', permitted)
             expect(failure(tooMany)).toMatch(/anthropic.*16/i)
             expect(() => parseConfig(edit('provider = "anthropic"', 'provider = "openai"', tooMany))).not.toThrow()
         })
 
         it('lets the default tag use its own params in a webhook', () => {
-            expect(() => parseConfig(edit('default = "important"', 'default = "otp"'))).not.toThrow()
+            expect(() => parseConfig(edit('default_tag = "important"', 'default_tag = "otp"'))).not.toThrow()
         })
 
         it('rejects unsupported options on extraction fields', () => {
             expect(failure(edit('code = "the verification code"', 'code = { description = "code", verbatim = true }'))).toMatch(/unknown key/)
         })
         it('requires at least one', () => {
-            const source = 'default = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
+            const source = 'default_tag = "x"\n[llm]\nprovider = "openai"\nmodel = "m"\n'
             expect(failure(source)).toBe('tags is required: at least one [[tags]] entry')
         })
 

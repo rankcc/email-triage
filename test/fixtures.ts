@@ -2,7 +2,7 @@ import { type Config, parseConfig } from '../src/config'
 import type { Mail } from '../src/mail'
 
 export const TOML = `
-default = "important"
+default_tag = "important"
 
 [llm]
 provider = "anthropic"
