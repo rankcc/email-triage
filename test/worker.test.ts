@@ -40,6 +40,15 @@ body = { subject = "{subject}", sender = "{from}", domain = "{sender_domain}", r
             expect(warned).toHaveBeenCalledWith({ message: 'unforwardable', sender_domain: 'example.org', webhooks: [{ name: 'notice', status: 'sent' }] })
         })
 
+        it('holds a long subject in the notification to the length the prompt would show', async () => {
+            const message = blocked()
+            message.headers.set('Subject', 'S'.repeat(600))
+            const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+            vi.spyOn(console, 'warn').mockImplementation(() => {})
+            await createWorker(source).email!(message as unknown as ForwardableEmailMessage, env, ctx)
+            expect(JSON.parse(String(fetched.mock.calls[0]![1]?.body))).toMatchObject({ subject: 'S'.repeat(512) })
+        })
+
         it.each([false, true])('fails delivery when no notification succeeds (configured=%s)', async (configured) => {
             const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 502 }))
             const message = blocked()

@@ -3,7 +3,7 @@ import { APIError as OpenAIAPIError } from 'openai'
 import { type Forwardable, ForwardError, type Outcome, runActions, type WebhookResult } from './actions'
 import type { Config, Tag } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
-import { type Mail, readHeaderMetadata, readMail, senderDomain } from './mail'
+import { headerValues, type Mail, readHeaderMetadata, readMail } from './mail'
 import { buildPrompt } from './prompt'
 import { readVerdict, type Verdict, VerdictError } from './verdict'
 
@@ -100,10 +100,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const { from, subject } = mail ?? readHeaderMetadata(message.headers)
     const values: Record<string, string> = {
         tag: tag.name,
-        from,
-        sender_domain: senderDomain(from),
-        subject,
-        to: message.to,
+        ...headerValues(from, subject, message.to),
         // A tag's params mean nothing to another tag's actions
         ...(verdict !== undefined && acting === verdict.tag ? verdict.params : {}),
     }

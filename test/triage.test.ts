@@ -326,6 +326,24 @@ describe('when the model cannot decide', () => {
         expect(JSON.stringify({ forwards, logs })).not.toContain(DEFAULT_MAIL.text)
     })
 
+    // The prompt shows 512 characters of a header value; a webhook body gets no more
+    it.each(['parsed', 'unreadable'])('holds the subject and From address in a webhook body to that length when the mail is %s', async (state) => {
+        const { message } = incoming()
+        const subject = 'S'.repeat(600)
+        const from = 'a'.repeat(600) + '@example.org'
+        if (state === 'parsed') {
+            message.raw = stream(mime({ ...DEFAULT_MAIL, subject, from }))
+        } else {
+            message.headers = new Headers({ From: from, Subject: subject })
+            message.raw = new ReadableStream({ start(controller) { controller.error(new Error('read failed')) } })
+        }
+        const cfg = config(TOML.replace('title = "{code} {sender_domain}"', 'title = "{subject}", sender = "{from}"')
+            .replace('actions = ["main"]', 'actions = ["main", "sms"]'))
+        const net = network({ ...OTP, tag: 'important', params: {} })
+        await triage(message, ENV, cfg, deps(net.fetch).deps)
+        expect(net.webhooks[0]?.body).toMatchObject({ title: 'S'.repeat(512), sender: 'a'.repeat(512) })
+    })
+
     it('recovers the From and decoded Subject for default webhooks after a body read fails', async () => {
         const { message, forwards } = incoming()
         message.headers = new Headers({ From: 'Example <sender@Example.org>', Subject: '=?UTF-8?Q?caf=C3=A9?=' })

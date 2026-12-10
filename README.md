@@ -127,8 +127,9 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   only in `url` and `headers`, so secrets stay out of bodies.
 - Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
   `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
-  message was delivered to) and the params of the tag. They are filled inside JSON strings, so message
-  text cannot change the body's structure.
+  message was delivered to) and the params of the tag. The header values are cut at 512 UTF-16
+  units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
+  body's structure.
 - A webhook whose body needs a param the model left empty, or that was dropped, is skipped.
 - Redirects count as failures. Each webhook has 10 seconds.
 

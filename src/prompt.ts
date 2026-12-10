@@ -1,5 +1,5 @@
 import type { Config } from './config'
-import type { Auth, Mail } from './mail'
+import { type Auth, cut, type Mail, MAX_HEADER_CHARS } from './mail'
 
 export type JsonSchema = Record<string, unknown>
 
@@ -16,7 +16,6 @@ export interface Built {
 }
 
 const REASON = 'One short sentence on why the tag fits, in English, without quoting the email.'
-const MAX_HEADER_CHARS = 512
 const MAX_FILENAMES = 16
 const MAX_FILENAME_CHARS = 128
 
@@ -116,11 +115,4 @@ function schema(config: Config): JsonSchema {
         }
     }
     return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
-}
-
-function cut(text: string, max: number): string {
-    if (text.length <= max) return text
-    // Keep a surrogate pair whole by cutting before it
-    const end = /[\ud800-\udbff]/.test(text[max - 1] ?? '') ? max - 1 : max
-    return text.slice(0, end)
 }

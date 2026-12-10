@@ -1,6 +1,6 @@
 import { postWebhook } from './actions'
 import { parseConfig, type WebhookAction } from './config'
-import { readHeaderMetadata, senderDomain } from './mail'
+import { headerValues, readHeaderMetadata } from './mail'
 import { triage } from './triage'
 
 const METHODS = { info: 'log', warn: 'warn', error: 'error' } as const
@@ -25,12 +25,12 @@ export function createWorker(source: string): ExportedHandler<Env> {
 
 async function handleUnforwardable(message: ForwardableEmailMessage, env: Record<string, unknown>, hook?: WebhookAction): Promise<void> {
     const { from, subject } = readHeaderMetadata(message.headers)
-    const sender_domain = senderDomain(from)
+    const values = headerValues(from, subject, message.to)
+    const { sender_domain } = values
     if (!hook) {
         console.error({ message: 'unforwardable', sender_domain })
         throw new Error('unforwardable')
     }
-    const values = { from, sender_domain, subject, to: message.to }
     const result = await postWebhook(hook, { values, env, fetch })
     const entry = { message: 'unforwardable', sender_domain, webhooks: [result] }
     if (result.status !== 'sent') {
