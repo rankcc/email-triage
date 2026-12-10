@@ -39,33 +39,16 @@ function fakeFetch(respond: (request: Request) => Response = () => new Response(
 }
 
 describe('runActions', () => {
-    it('deduplicates domains case-insensitively while preserving local parts and order', async () => {
+    it('forwards to each destination in order, with the triage headers', async () => {
         const { message, forwards } = fakeMessage()
         const { fetch } = fakeFetch()
-        const again: Action = { name: 'again', type: 'forward', to: 'archive@EXAMPLE.com' }
-        const other: Action = { name: 'other', type: 'forward', to: 'Archive@EXAMPLE.com' }
-        const outcome = await runActions([MAIN, COPY, again, other], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
+        const outcome = await runActions([MAIN, COPY], { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
 
         expect(forwards).toEqual([
             { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm' } },
             { to: 'archive@example.com', headers: { 'x-triage': 'otp; by=llm' } },
-            { to: 'Archive@EXAMPLE.com', headers: { 'x-triage': 'otp; by=llm' } },
         ])
-        expect(outcome).toEqual({ forwarded: ['me@example.com', 'archive@example.com', 'Archive@EXAMPLE.com'], webhooks: [] })
-    })
-
-    it.each([
-        ['bücher.example', 'XN--BCHER-KVA.EXAMPLE'],
-        ['XN--BCHER-KVA.EXAMPLE', 'bücher.example'],
-    ])('forwards once per mailbox using the first spelling of %s', async (first, second) => {
-        const { message, forwards } = fakeMessage()
-        const { fetch } = fakeFetch()
-        const destinations = [`Alice@${first}`, `Alice@${second}`, `alice@${second}`]
-        const actions = destinations.map((to): Action => ({ type: 'forward', name: to, to }))
-        const outcome = await runActions(actions, { message, headers: HEADERS, values: VALUES, env: ENV, fetch })
-        const expected = [`Alice@${first}`, `alice@${second}`]
-        expect(forwards.map(forward => forward.to)).toEqual(expected)
-        expect(outcome.forwarded).toEqual(expected)
+        expect(outcome).toEqual({ forwarded: ['me@example.com', 'archive@example.com'], webhooks: [] })
     })
 
     it('lets a failed forward fail the run, before any webhook', async () => {

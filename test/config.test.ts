@@ -221,23 +221,14 @@ describe('parseConfig', () => {
             expect(failure(edit('to = "ads@example.com"', 'to = ["a@example.com"]'))).toBe('actions.ads.to must be an email address')
         })
 
-        it('identifies a trailing comma on the default forward at startup', () => {
-            const source = edit('to = "me@example.com"', 'to = "me@example.com,"')
-            expect(failure(source)).toBe('actions.main.to must be an email address without a trailing comma')
-        })
+        // Only a slip of the hand is caught here: whether an address works is for Email Routing to say
+        it.each(['Alice <me@example.com>', 'a@example.com,b@example.com', 'me@example.com,', 'a@b@example.com', 'me@example', 'me @example.com'])(
+            'rejects %s, which is not one bare address', to => {
+                const source = edit('to = "ads@example.com"', 'to = ' + JSON.stringify(to))
+                expect(failure(source)).toBe('actions.ads.to must be an email address')
+            })
 
-        it.each([
-            'Alice <me@example.com>', 'a@example.com,b@example.com', 'a,b@example.com', 'a@b@example.com',
-            'a..b@example.com', '.a@example.com', 'a.@example.com', 'me@example..com',
-            'me@-example.com', 'me@example-.com', 'me@exam_ple.com', 'me@example.com.',
-            'me@' + 'a'.repeat(64) + '.com', 'a'.repeat(65) + '@example.com',
-        ])('rejects malformed forward destination %s', to => {
-            const source = edit('to = "ads@example.com"', 'to = ' + JSON.stringify(to))
-            expect(failure(source)).toBe('actions.ads.to must be an email address')
-        })
-
-        it.each(['Alice+alerts@Mail.Example.com', "O'Neil.Billing@sub-domain.example", '"Last,First"@example.com',
-            '用户@例子.公司'])('preserves the bare forward address %s', to => {
+        it.each(['Alice+alerts@Mail.Example.com', "O'Neil.Billing@sub-domain.example", '用户@例子.公司'])('keeps the address %s as written', to => {
             const source = edit('to = "ads@example.com"', 'to = ' + JSON.stringify(to))
             expect(parseConfig(source).tags[1]!.actions[0]).toMatchObject({ type: 'forward', to })
         })

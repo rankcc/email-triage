@@ -52,9 +52,8 @@ export const BUILT_INS = ['tag', 'from', 'sender_domain', 'subject', 'to'] as co
 // Tag names go into the X-Triage header and the model's enum, so they stay short and plain
 const NAME = /^[a-z][a-z0-9_-]{0,31}$/
 const PARAM = /^[a-z][a-z0-9_]{0,31}$/
-const MAILBOX_ATOM = /^[^\s\p{Cc}\p{Cs}()<>\[\]:;@\\,."]+$/u
-const QUOTED_LOCAL = /^"(?:[^"\\\p{Cc}\p{Cs}]|\\[\x20-\x7e])*"$/u
-const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
+// One bare address. Whether it works is for Email Routing to say: it must be verified there.
+const FORWARD_ADDRESS = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
 export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
 export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 // Near misses of the two forms above, which would otherwise be sent as written
@@ -149,31 +148,6 @@ function readLlm(value: unknown): LlmConfig {
     return llm
 }
 
-export function asciiMailboxDomain(domain: string): string {
-    if (/[^\x00-\x7f]/.test(domain) || /(?:^|\.)xn--/i.test(domain)) {
-        return new URL('https://' + domain).hostname
-    }
-    return domain.toLowerCase()
-}
-
-function isForwardAddress(address: string): boolean {
-    const at = address.lastIndexOf('@')
-    if (at <= 0) return false
-    const local = address.slice(0, at)
-    const localBytes = new TextEncoder().encode(local).length
-    if (localBytes > 64 || !(QUOTED_LOCAL.test(local) || local.split('.').every(atom => MAILBOX_ATOM.test(atom)))) return false
-
-    const domain = address.slice(at + 1)
-    if (!domain.includes('.') || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return false
-    // The DNS label limit applies to the ASCII form of internationalized domains.
-    try {
-        const ascii = asciiMailboxDomain(domain)
-        return localBytes + 1 + ascii.length <= 254 && ascii.split('.').every(label => DOMAIN_LABEL.test(label))
-    } catch {
-        return false
-    }
-}
-
 function readActions(value: unknown): Map<string, { action: Action; placeholders: Placeholders }> {
     const actions = new Map<string, { action: Action; placeholders: Placeholders }>()
     if (value === undefined) return actions
@@ -186,8 +160,7 @@ function readActions(value: unknown): Map<string, { action: Action; placeholders
 
         if (entry.type === 'forward') {
             onlyKeys(entry, ['type', 'to'], where)
-            if (typeof entry.to === 'string' && entry.to.endsWith(',')) fail(`${where}.to must be an email address without a trailing comma`)
-            if (typeof entry.to !== 'string' || !isForwardAddress(entry.to)) fail(`${where}.to must be an email address`)
+            if (typeof entry.to !== 'string' || !FORWARD_ADDRESS.test(entry.to)) fail(`${where}.to must be an email address`)
             actions.set(name, { action: { name, type: 'forward', to: entry.to }, placeholders: new Map() })
         } else if (entry.type === 'webhook') {
             onlyKeys(entry, ['type', 'url', 'headers', 'body'], where)

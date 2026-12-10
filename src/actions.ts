@@ -1,4 +1,4 @@
-import { type Action, asciiMailboxDomain, isHeaderValue, isHttps, type WebhookAction } from './config'
+import { type Action, isHeaderValue, isHttps, type WebhookAction } from './config'
 import type { Fetch } from './llm'
 import { expandEnv, MissingEnv, render } from './template'
 
@@ -38,19 +38,14 @@ const WEBHOOK_TIMEOUT_MS = 10_000
 // a retry would forward the mail again.
 export async function runActions(actions: Action[], context: ActionContext): Promise<Outcome> {
     const forwarded: string[] = []
-    const sent = new Set<string>()
     for (const action of actions) {
         if (action.type !== 'forward') continue
-        const at = action.to.lastIndexOf('@')
-        const key = action.to.slice(0, at + 1) + asciiMailboxDomain(action.to.slice(at + 1))
-        if (sent.has(key)) continue
         try {
             await context.message.forward(action.to, new Headers(context.headers))
         } catch (cause) {
             throw new ForwardError(forwarded, action.to, cause)
         }
         forwarded.push(action.to)
-        sent.add(key)
     }
 
     const webhooks = await Promise.all(
