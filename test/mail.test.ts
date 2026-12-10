@@ -77,6 +77,32 @@ describe('readMail', () => {
             expect(mail.auth).toBeNull()
         })
 
+        it('reads a field in the shape Cloudflare writes, with HELO and ARC results', async () => {
+            const field =
+                'Authentication-Results: mx.cloudflare.net;\r\n' +
+                ' dkim=pass header.d=example.org header.s=20260707 header.b=0lfI+BvU;\r\n' +
+                ' dmarc=pass header.from=example.org policy.dmarc=none;\r\n' +
+                ' spf=none (mx.cloudflare.net: no SPF records found for postmaster@mx.example.org) smtp.helo=mx.example.org;\r\n' +
+                ' spf=pass (mx.cloudflare.net: domain of a@example.org designates 2001:db8::1 as permitted sender) smtp.mailfrom=a@example.org;\r\n' +
+                ' arc=pass smtp.remote-ip="2001:db8::1"'
+            const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [field] }), ENVELOPE)
+            expect(mail.auth).toEqual({ spfMailFrom: 'pass', dkim: ['pass'], dmarc: 'pass' })
+        })
+
+        // A value the sender chose, such as the HELO name, can carry a semicolon and whole results
+        // of its own. They cannot be told from Cloudflare's, so a field that says anything twice
+        // or strays from the syntax is not read at all.
+        it.each([
+            ['a second MAIL FROM result', 'spf=none smtp.helo=x; spf=pass smtp.mailfrom=y; spf=fail smtp.mailfrom=user@example.net'],
+            ['a second DMARC result', 'dmarc=pass header.from=x; dkim=pass; dmarc=fail header.from=example.net'],
+            ['a result that is not a result code', 'dkim=pass; dkim=the; dkim=sender; dmarc=pass'],
+            ['a word outside any property', 'dkim=pass header.d=example.org signed by example.net; dmarc=pass'],
+            ['a result without a method', 'dkim=pass; pass smtp.mailfrom=y'],
+        ])('reads nothing from a field with %s', async (_, results) => {
+            const mail = await readMail(mime({ ...DEFAULT_MAIL, prepend: [`Authentication-Results: mx.cloudflare.net; ${results}`] }), ENVELOPE)
+            expect(mail.auth).toBeNull()
+        })
+
         it('treats a field without results as no results', async () => {
             const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, prepend: ['Authentication-Results: mx.cloudflare.net; none'] })), ENVELOPE)
             expect(mail.auth).toEqual({ dkim: [] })

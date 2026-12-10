@@ -17,7 +17,9 @@ each through its official SDK with structured JSON output.
 1. **Read.** [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
    the plain-text body when it contains text, otherwise it gets the HTML markup. SPF, DKIM and DMARC
    results come from the first `Authentication-Results` field, and only when Cloudflare wrote it
-   (authserv-id `mx.cloudflare.net`).
+   (authserv-id `mx.cloudflare.net`). A field that strays from the
+   [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601) syntax, or gives two MAIL FROM or DMARC
+   results, is not read at all.
 2. **Ask.** The prompt is fixed apart from your tags and context. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses. Receiver authentication results

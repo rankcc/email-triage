@@ -24,6 +24,10 @@ export interface Mail {
 const CLOUDFLARE = 'mx.cloudflare.net'
 // Cloudflare's own field is short; a long one is not Cloudflare's and is not worth scanning
 const MAX_AUTH_FIELD = 8192
+// RFC 8601: "method[/version]=result", then "reason=value" and "ptype.property=value"
+const METHOD_RESULT = /^([a-z][a-z0-9-]*)(?:\/\d+)?=([a-z]+)$/i
+const PROPERTY = /^(?:reason|[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*)=\S+$/i
+const RESULTS = new Set(['none', 'pass', 'fail', 'policy', 'neutral', 'softfail', 'temperror', 'permerror'])
 
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
     const email = await PostalMime.parse(raw)
@@ -69,15 +73,28 @@ function cloudflareAuth(headers: Header[]): Auth | null {
     const [id, ...results] = authTokens(field.value).split(';')
     if (id?.trim().split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE) return null
 
+    // Cloudflare copies values the sender chose, such as the HELO name, into its field. One that
+    // holds a semicolon reads as results of its own, so a field that strays from the syntax or
+    // gives a second answer where there is one question is not trusted at all.
     const auth: Auth = { dkim: [] }
     for (const result of results) {
-        const match = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)/i.exec(result)
-        if (match === null) continue
+        const [spec, ...props] = result.replaceAll(/\s*=\s*/g, '=').trim().split(/\s+/)
+        if (spec === '' || (spec === 'none' && props.length === 0)) continue
+        const match = METHOD_RESULT.exec(spec!)
+        if (match === null || !props.every((prop) => PROPERTY.test(prop))) return null
         const method = match[1]!.toLowerCase()
         const value = match[2]!.toLowerCase()
-        if (method === 'dkim') auth.dkim.push(value)
-        else if (method === 'dmarc') auth.dmarc ??= value
-        else if (/\ssmtp\.mailfrom\s*=/i.test(result)) auth.spfMailFrom ??= value
+        if (method !== 'spf' && method !== 'dkim' && method !== 'dmarc') continue
+        if (!RESULTS.has(value)) return null
+        if (method === 'dkim') {
+            auth.dkim.push(value)
+        } else if (method === 'dmarc') {
+            if (auth.dmarc !== undefined) return null
+            auth.dmarc = value
+        } else if (props.some((prop) => /^smtp\.mailfrom=/i.test(prop))) {
+            if (auth.spfMailFrom !== undefined) return null
+            auth.spfMailFrom = value
+        }
     }
     return auth
 }
