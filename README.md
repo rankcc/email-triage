@@ -152,7 +152,6 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   instead of being sent as written.
 - An action that neither a tag nor `error_actions` lists is an error: it is usually one left out of a tag.
 - Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action.
-- A string description such as `amount = "amount as GBP 25.00"` allows a normalized value.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill.
 
