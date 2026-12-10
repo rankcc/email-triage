@@ -270,6 +270,12 @@ describe('parseConfig', () => {
             expect(failure(edit(header, 'headers = { "X-Note" = "line one\\nline two" }'))).toBe('actions.sms.headers.X-Note must be one line')
         })
 
+        // fetch would join the two values into one, which no receiver accepts as a token
+        it('rejects a header named twice in different case', () => {
+            const source = edit('headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }', 'headers = { Authorization = "a", authorization = "b" }')
+            expect(failure(source)).toBe('actions.sms.headers: "authorization" is set twice, since header names ignore case')
+        })
+
         it.each(['通知', '通知 ${NOTIFY_TOKEN}', '${NOTIFY_TOKEN} 通知'])('rejects unencodable literal header text in %s', value => {
             const source = edit('Authorization = "Bearer ${NOTIFY_TOKEN}"', `"X-Note" = "${value}"`)
             expect(failure(source)).toBe('actions.sms.headers.X-Note is not a valid HTTP header value')

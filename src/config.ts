@@ -218,6 +218,9 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
         if (!isTable(entry.headers)) fail(`${where}.headers must be a table`)
         for (const [header, text] of Object.entries(entry.headers)) {
             if (!HEADER_NAME.test(header)) fail(`${where}.headers: ${JSON.stringify(header)} is not a valid header name`)
+            if (headers.some(([name]) => name.toLowerCase() === header.toLowerCase())) {
+                fail(`${where}.headers: ${JSON.stringify(header)} is set twice, since header names ignore case`)
+            }
             if (typeof text !== 'string') fail(`${where}.headers.${header} must be a string`)
             if (/[\r\n\0]/.test(text)) fail(`${where}.headers.${header} must be one line`)
             noPlaceholders(text, `${where}.headers.${header}`)
