@@ -1,0 +1,12 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "email-triage",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-11-01",
+    "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"],
+    "workers_dev": false,
+    "preview_urls": false,
+    // The deployment's config is bundled as text, so a broken file fails the upload instead of the mail.
+    "rules": [{ "type": "Text", "globs": ["**/*.toml"], "fallthrough": true }],
+    "observability": { "enabled": true }
+}

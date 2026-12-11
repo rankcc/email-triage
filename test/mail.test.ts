@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import { headerValues, readMail, senderDomain } from '../src/mail'
+import { DEFAULT_MAIL, mime, stream } from './mime'
+
+const ENVELOPE = { from: 'bounces+123@em.github.com', to: 'me@example.net' }
+
+describe('readMail', () => {
+    it('reads the header fields, the text body and the envelope', async () => {
+        const mail = await readMail(stream(mime()), ENVELOPE)
+        expect(mail).toEqual({
+            envelopeFrom: 'bounces+123@em.github.com',
+            to: 'me@example.net',
+            from: 'noreply@github.com',
+            fromName: 'GitHub',
+            subject: 'Your sign-in code',
+            date: '2026-12-02T10:00:00.000Z',
+            text: 'Your code is 482913. It expires in 10 minutes.',
+            html: '',
+            attachments: [],
+        })
+    })
+
+    it('decodes encoded subjects and non-ASCII bodies', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, subject: '您的验证码', text: '验证码：482913' })), ENVELOPE)
+        expect(mail.subject).toBe('您的验证码')
+        expect(mail.text).toBe('验证码：482913')
+    })
+
+    it.each([undefined, ' \t\r\n'])('keeps the HTML markup, alone when the plain part is %j', async text => {
+        const html = '<html><body><!-- hidden --><p style="color:red">Your code is <b>482913</b>.</p><script>track()</script></body></html>'
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text, html })), ENVELOPE)
+        expect(mail.text).toBe('')
+        expect(mail.html).toBe(html)
+    })
+
+    // A stylesheet says nothing the mail says, and a long one in <head> would use up the body limit
+    it('removes style elements, wherever they are', async () => {
+        const html =
+            '<style>a{}</style>\n<html><head><title>Code</title><STYLE type="text/css">p{color:red}</STYLE></head>' +
+            '<body><style>b{}</style ><p>Your code is 482913.</p><svg><style>c{}</style></svg></body></html>'
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
+        expect(mail.html).toBe('<html><head><title>Code</title></head><body><p>Your code is 482913.</p><svg></svg></body></html>')
+    })
+
+    it.each([
+        '<!-- <style> --><p>Your code is 482913.</p>',
+        '<a title="<style>">link</a><p>Your code is 482913.</p>',
+        '<textarea><style>a{}</style></textarea><p>Your code is 482913.</p>',
+        '<script>var s = "<style>"</script><p>Your code is 482913.</p>',
+        '<meta charset="iso-2022-jp"><p>验证码 café 482913</p>',
+    ])('keeps what only looks like a style element: %s', async html => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html })), ENVELOPE)
+        expect(mail.html).toBe(html)
+    })
+
+    // A browser reads the rest of the markup as the stylesheet, so the reader does not see it either
+    it('removes what follows a style element that is never closed', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, text: undefined, html: '<p>before</p><style>p{} <p>after</p>' })), ENVELOPE)
+        expect(mail.html).toBe('<p>before</p>')
+    })
+
+    // The runtime's parser stops at a memory limit, which nesting this deep passes, and at a
+    // style element whose reading depends on the markup around it
+    it.each([
+        ['deep nesting', `${'<div>'.repeat(100_000)}<style>a{}</style>deep`],
+        ['a style element in a select', '<select><style>a{}</style></select><p>Your code is 482913.</p>'],
+    ])('keeps the HTML as sent when the parser gives up on it: %s', async (_, html) => {
+        const mail = await readMail(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n`, ENVELOPE)
+        expect(mail.html).toBe(html)
+    })
+
+    // A plain part is often a stub that points at the HTML, so neither is chosen over the other
+    it('keeps both parts when the mail has both', async () => {
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, html: '<p>HTML version</p>' })), ENVELOPE)
+        expect(mail.text).toBe(DEFAULT_MAIL.text)
+        expect(mail.html).toBe('<p>HTML version</p>')
+    })
+
+    it('lists attachments by file name, leaving out unnamed inline parts', async () => {
+        const attachments = [
+            { filename: 'invoice.pdf', type: 'application/pdf', content: '%PDF' },
+            { filename: null, type: 'image/png', content: 'png', inline: true },
+        ]
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, attachments })), ENVELOPE)
+        expect(mail.attachments).toEqual(['invoice.pdf'])
+    })
+
+    // The parser keeps a copy of the message for each level it reads into, so a small mail
+    // nested ten deep could use up the Worker's memory
+    it('reads a forwarded message into the body, but not a message inside that one', async () => {
+        const nested = (boundary: string, text: string, inner: string) =>
+            [
+                `Content-Type: multipart/mixed; boundary=${boundary}`,
+                '',
+                `--${boundary}`,
+                'Content-Type: text/plain',
+                '',
+                text,
+                `--${boundary}`,
+                'Content-Type: message/rfc822',
+                '',
+                inner,
+                `--${boundary}--`,
+                '',
+            ].join('\r\n')
+        const second = 'Subject: second\r\nContent-Type: text/plain\r\n\r\nsecond level\r\n'
+        const first = `Subject: first\r\n${nested('inner', 'first level', second)}`
+        const mail = await readMail(`From: a@example.org\r\nSubject: outer\r\n${nested('outer', 'outer level', first)}`, ENVELOPE)
+        expect(mail.text).toContain('outer level')
+        expect(mail.text).toContain('first level')
+        expect(mail.text).not.toContain('second level')
+    })
+
+    it('copes with a mail that has no From, Subject or body', async () => {
+        const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
+        expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
+    })
+})
+
+describe('headerValues', () => {
+    // An encoded-word can carry line breaks and control characters into a decoded header
+    it('holds each value to one line', () => {
+        expect(headerValues('a\u0000b@Example.org\r\n', ' Code\r\n\t482913\u0007 \u2028now', 'me@example.net\n')).toEqual({
+            from: 'a b@Example.org',
+            sender_domain: 'example.org',
+            subject: 'Code 482913 now',
+            to: 'me@example.net',
+        })
+    })
+
+    it('cuts each value at 512 characters', () => {
+        const values = headerValues(`${'a'.repeat(600)}@example.org`, 's'.repeat(600), 't'.repeat(600))
+        expect(values).toEqual({ from: 'a'.repeat(512), sender_domain: 'example.org', subject: 's'.repeat(512), to: 't'.repeat(512) })
+    })
+})
+
+describe('senderDomain', () => {
+    it('is the lowercased part after the last @', () => {
+        expect(senderDomain('NoReply@GitHub.com')).toBe('github.com')
+        expect(senderDomain('"a@b"@mail.example')).toBe('mail.example')
+        expect(senderDomain('')).toBe('')
+    })
+})

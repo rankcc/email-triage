@@ -1,0 +1,60 @@
+# email-triage config. Copy it to email-triage.toml next to wrangler.jsonc and edit;
+# README.md describes every key.
+
+# The tag for every mail the model fails to decide
+default_tag = "inbox"
+
+# Actions to run when a mail was not delivered: a forward failed, or Cloudflare will not
+# forward it. Webhooks only. A failed forward is retried by the sending server, and each
+# retry runs them again.
+error_actions = ["alert"]
+
+[llm]
+provider = "anthropic"            # or "openai"
+model = "claude-opus-5-5"
+effort = "low"                    # sorting mail takes little thinking
+# Your own instructions to the model, placed after the tag list as written
+prompt = 'If no tag clearly fits, choose "inbox". Mail from my bank is never a promotion.'
+# max_body_chars = 20000
+
+# Actions are what tags do. Forward destinations must be verified in Email Routing.
+# To try the tags out first, list only "inbox" in every tag's actions: mail arrives as
+# before, labelled in its X-Triage header. Add the other actions once the labels look right.
+[actions.inbox]
+type = "forward"
+to = "me@example.com"
+
+[actions.promotions]
+type = "forward"
+to = "promotions@example.com"
+
+# Posts to notify-relay (https://github.com/rankcc/notify-relay); any JSON webhook works.
+# NOTIFY_TOKEN is a Worker secret.
+[actions.sms]
+type = "webhook"
+url = "https://notify.example.com/webhook?channels=sms"
+headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
+body = { title = "{code} {sender_domain}", level = "high" }
+
+# {error} is forward_failed, action_failed or unforwardable
+[actions.alert]
+type = "webhook"
+url = "https://notify.example.com/webhook?channels=push"
+headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
+body = { title = "Mail not delivered ({error}): {sender_domain}", level = "high" }
+
+[[tags]]
+tag = "otp"
+description = "One-time passcodes, sign-in codes and verification links"
+params = { code = "the one-time code" }
+actions = ["inbox", "sms"]
+
+[[tags]]
+tag = "promotion"
+description = "Marketing, sales and newsletters the person did not ask for"
+actions = ["promotions"]
+
+[[tags]]
+tag = "inbox"
+description = "Everything else"
+actions = ["inbox"]
