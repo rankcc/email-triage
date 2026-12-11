@@ -287,8 +287,22 @@ describe('parseConfig', () => {
             expect(failure(http)).toBe('actions.sms.url must be an https URL')
             const https = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify.example.com/${TOKEN}"')
             expect(() => parseConfig(https)).not.toThrow()
-            const broken = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify example.com/${TOKEN}"')
+            const broken = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "https://notify example.com/webhook"')
             expect(failure(broken)).toBe('actions.sms.url must be an https URL')
+        })
+
+        // Checked with a stand-in, "hooks.${DOMAIN}" would read as a bad IPv4 address
+        it.each(['https://hooks.${DOMAIN}/alert', 'https://[${ADDRESS}]/alert', 'HTTPS://hooks.${DOMAIN}:${PORT}/alert'])(
+            'admits an environment reference in the host: %s',
+            (url) => {
+                const source = edit('url = "https://notify.example.com/webhook?channels=voice"', `url = "${url}"`)
+                expect(parseConfig(source).tags[0]!.actions[1]).toMatchObject({ url })
+            },
+        )
+
+        it('still checks the written scheme of such a url', () => {
+            const source = edit('url = "https://notify.example.com/webhook?channels=voice"', 'url = "http://hooks.${DOMAIN}/alert"')
+            expect(failure(source)).toBe('actions.sms.url must be an https URL')
         })
 
         // fetch sends nothing for them, so the webhook would post without its credentials

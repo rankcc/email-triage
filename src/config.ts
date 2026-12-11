@@ -183,12 +183,18 @@ function readWebhook(name: string, entry: Table, where: string, placeholders: Pl
     if (typeof entry.url !== 'string' || entry.url === '') fail(`${where}.url is required`)
     noPlaceholders(entry.url, `${where}.url`)
     wholeRefs(entry.url, `${where}.url`)
-    // A reference at the start can supply the entire URL. Elsewhere "1" stands in for it, being
-    // valid as a host, a port and a path. The expanded value is checked again before sending.
+    // A reference at the start can supply the entire URL. Elsewhere "1" stands in for it, which
+    // suits a port and a path. In a host it can break the url ("hooks.1" reads as a bad IPv4
+    // address), so a url with a reference that does not parse is held only to its written scheme.
+    // The expanded value is checked in full before sending.
     if (entry.url.search(ENV_REF) !== 0) {
         const url = entry.url.replaceAll(ENV_REF, '1')
-        if (!isHttps(url)) fail(`${where}.url must be an https URL`)
-        if (hasCredentials(url)) fail(`${where}.url must not include a username or password; send them in headers`)
+        if (URL.canParse(url)) {
+            if (!isHttps(url)) fail(`${where}.url must be an https URL`)
+            if (hasCredentials(url)) fail(`${where}.url must not include a username or password; send them in headers`)
+        } else if (url === entry.url || !/^https:\/\//i.test(entry.url)) {
+            fail(`${where}.url must be an https URL`)
+        }
     }
 
     const headers: [string, string][] = []

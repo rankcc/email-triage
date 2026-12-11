@@ -122,7 +122,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 
 | Key | Required | Meaning |
 |---|---|---|
-| `url` | yes | An https URL without a username or password; credentials go in `headers`. May use `${VAR}`; a url that starts with one is checked when the webhook runs |
+| `url` | yes | An https URL without a username or password; credentials go in `headers`. May use `${VAR}`; what a variable fills in is checked when the webhook runs |
 | `headers` | no | A table of header values, which may use `${VAR}` |
 | `body` | yes | A table posted as JSON. Its strings may use placeholders |
 
