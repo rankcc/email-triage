@@ -217,6 +217,13 @@ describe('parseConfig', () => {
                 'tags[0] (otp): param "subject" is built in',
             )
         })
+
+        // Assigned to a plain object it would set the prototype and vanish; the name rule stops it first
+        it('rejects a param named __proto__', () => {
+            expect(failure(edit('params = { code = "the verification code" }', 'params = { code = "x", "__proto__" = "y" }'))).toMatch(
+                /^tags\[0\] \(otp\): param "__proto__" must match/,
+            )
+        })
     })
 
     describe('error_actions', () => {
