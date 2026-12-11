@@ -59,9 +59,12 @@ describe('readMail', () => {
         expect(mail.html).toBe('<p>before</p>')
     })
 
-    // The runtime's parser stops at a memory limit, which markup nested this deep passes
-    it('keeps the HTML as sent when the parser gives up on it', async () => {
-        const html = `${'<div>'.repeat(100_000)}<style>a{}</style>deep`
+    // The runtime's parser stops at a memory limit, which nesting this deep passes, and at a
+    // style element whose reading depends on the markup around it
+    it.each([
+        ['deep nesting', `${'<div>'.repeat(100_000)}<style>a{}</style>deep`],
+        ['a style element in a select', '<select><style>a{}</style></select><p>Your code is 482913.</p>'],
+    ])('keeps the HTML as sent when the parser gives up on it: %s', async (_, html) => {
         const mail = await readMail(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n`, ENVELOPE)
         expect(mail.html).toBe(html)
     })

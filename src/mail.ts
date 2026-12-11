@@ -42,7 +42,8 @@ async function withoutStyles(html: string): Promise<string> {
     try {
         return await rewriter.transform(new Response(html)).text()
     } catch {
-        // The parser stops at a memory limit, which deeply nested markup passes
+        // The parser gives up on some markup: nesting past its memory limit, or a style element
+        // whose reading depends on what surrounds it, as in a <select>
         return html
     }
 }
