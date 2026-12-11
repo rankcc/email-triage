@@ -16,7 +16,10 @@ export interface Mail {
 }
 
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
-    const email = await PostalMime.parse(raw)
+    // The parser keeps a copy of the message for each nested message it reads into, ten levels
+    // by default, so a 10 MiB mail could use up the Worker's memory. One level covers a forwarded
+    // message; one inside that is an attachment.
+    const email = await PostalMime.parse(raw, { maxRfc822NestingDepth: 1 })
     const from = mailbox(email.from)
     return {
         envelopeFrom: envelope.from,

@@ -17,7 +17,8 @@ and OpenAI are supported, each through its official SDK with structured JSON out
 1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
-   the plain-text body and the HTML markup, whichever the message has. A plain part is often a stub
+   the plain-text body and the HTML markup, whichever the message has. A message attached inline is
+   read into the body; a message nested inside that one counts as an attachment. A plain part is often a stub
    that points at the HTML, so neither is chosen over the other. The HTML goes as sent, comments and
    scripts included, apart from its `<style>` elements: a long stylesheet would use up the body limit
    before the content. The model is not told the SPF, DKIM or DMARC results, so a tag should not

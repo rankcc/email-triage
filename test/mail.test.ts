@@ -85,6 +85,32 @@ describe('readMail', () => {
         expect(mail.attachments).toEqual(['invoice.pdf'])
     })
 
+    // The parser keeps a copy of the message for each level it reads into, so a small mail
+    // nested ten deep could use up the Worker's memory
+    it('reads a forwarded message into the body, but not a message inside that one', async () => {
+        const nested = (boundary: string, text: string, inner: string) =>
+            [
+                `Content-Type: multipart/mixed; boundary=${boundary}`,
+                '',
+                `--${boundary}`,
+                'Content-Type: text/plain',
+                '',
+                text,
+                `--${boundary}`,
+                'Content-Type: message/rfc822',
+                '',
+                inner,
+                `--${boundary}--`,
+                '',
+            ].join('\r\n')
+        const second = 'Subject: second\r\nContent-Type: text/plain\r\n\r\nsecond level\r\n'
+        const first = `Subject: first\r\n${nested('inner', 'first level', second)}`
+        const mail = await readMail(`From: a@example.org\r\nSubject: outer\r\n${nested('outer', 'outer level', first)}`, ENVELOPE)
+        expect(mail.text).toContain('outer level')
+        expect(mail.text).toContain('first level')
+        expect(mail.text).not.toContain('second level')
+    })
+
     it('copes with a mail that has no From, Subject or body', async () => {
         const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
         expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
