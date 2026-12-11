@@ -9,8 +9,8 @@ Email Routing ──→ read the message ──→ the model picks a tag ──�
                   (headers, body)       and copies its params     forward · webhook
 ```
 
-Every forwardable message goes to the model. Anthropic and OpenAI are supported,
-each through its official SDK with structured JSON output.
+There are no deterministic rules: every forwardable message up to 20 MiB goes to the model. Anthropic
+and OpenAI are supported, each through its official SDK with structured JSON output.
 
 ## How a message is handled
 
@@ -218,9 +218,9 @@ that was not sent, and info otherwise. `observability` is on in `wrangler.jsonc`
 4. Send the domain's mail to the Worker: in Email Routing, set an address or the catch-all to
    *Send to a Worker* → `email-triage`.
 
-- CPU time goes mostly to parsing; waiting for the model is not CPU time. Measured in December 2026:
-  15–30 ms for a small message, about 115 ms at 3 MB and 555 ms at 24 MB, near the 25 MiB inbound
-  limit. A message took 6–14 s in all.
+- CPU time goes mostly to parsing; waiting for the model is not CPU time. Measured on a prototype in
+  December 2026: 15–30 ms for a small message and about 115 ms at 3 MB. A message over 20 MiB is
+  not parsed. A message took 6–14 s in all.
 - Workers Free documents 10 ms of CPU time per invocation. In the same test, invocations ran to
   1.5 s and were stopped at about 2 s. That is observed, not documented, so Workers Paid is the safer
   plan.
