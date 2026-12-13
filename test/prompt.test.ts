@@ -64,7 +64,16 @@ describe('buildPrompt', () => {
             ]
             const { user } = buildPrompt(config(), { ...MAIL, fromName: '', attachments }, NONCE)
             expect(user).toContain('From: noreply@github.com\n')
-            expect(user).toContain('Attachments: a.pdf (application/pdf, 84 KB), unnamed (image/png, 512 B, inline), scan.tiff (image/tiff, 3.1 MB)\n')
+            expect(user).toContain('Attachments: a.pdf (application/pdf, 84 KB), scan.tiff (image/tiff, 3.1 MB), unnamed (image/png, 512 B, inline)\n')
+        })
+
+        // A mail of many inline images could otherwise push its one attached file past the limit
+        it('lists attached files before inline parts, so the limit drops the inline ones first', () => {
+            const images = Array.from({ length: 18 }, () => ({ name: '', type: 'image/png', bytes: 1, inline: true }))
+            const attachments = [...images, { name: 'invoice.pdf', type: 'application/pdf', bytes: 1, inline: false }]
+            const { user } = buildPrompt(config(), { ...MAIL, attachments }, NONCE)
+            expect(user).toContain('Attachments: invoice.pdf (application/pdf, 1 B), unnamed (image/png, 1 B, inline), ')
+            expect(user).toContain('unnamed (image/png, 1 B, inline), and 3 more\n')
         })
 
         it('shows the bulk-mail header fields between the date and the attachments', () => {
