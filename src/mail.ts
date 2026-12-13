@@ -1,5 +1,14 @@
 import PostalMime, { type Address, addressParser, decodeWords } from 'postal-mime'
 
+export interface Attachment {
+    // Empty when the part names no file
+    name: string
+    type: string
+    bytes: number
+    // Shown in the body, as an image the HTML refers to is
+    inline: boolean
+}
+
 export interface Mail {
     envelopeFrom: string
     // The address this mail was delivered to, which tells catch-all aliases apart
@@ -8,12 +17,16 @@ export interface Mail {
     fromName: string
     subject: string
     date: string
+    // The header fields a bulk sender adds, as sent, for those the mail has
+    bulkHeaders: { name: string; value: string }[]
     // The body as plain text and as HTML markup; a mail can carry either, both or neither
     text: string
     // As sent, apart from its style elements
     html: string
-    attachments: string[]
+    attachments: Attachment[]
 }
+
+const BULK_HEADERS = ['List-Unsubscribe', 'List-Id', 'Precedence']
 
 export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
     // The parser keeps a copy of the message for each nested message it reads into, ten levels
@@ -28,9 +41,18 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
         fromName: from.name,
         subject: email.subject ?? '',
         date: email.date ?? '',
+        bulkHeaders: BULK_HEADERS.flatMap((name) => {
+            const header = email.headers.find(({ key }) => key === name.toLowerCase())
+            return header === undefined ? [] : [{ name, value: header.value }]
+        }),
         text: email.text?.trim() ?? '',
         html: email.html === undefined ? '' : (await withoutStyles(email.html)).trim(),
-        attachments: email.attachments.flatMap((attachment) => (attachment.filename === null ? [] : [attachment.filename])),
+        attachments: email.attachments.map((attachment) => ({
+            name: attachment.filename ?? '',
+            type: attachment.mimeType,
+            bytes: typeof attachment.content === 'string' ? attachment.content.length : attachment.content.byteLength,
+            inline: attachment.related === true || attachment.disposition === 'inline',
+        })),
     }
 }
 

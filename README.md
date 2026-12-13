@@ -17,7 +17,9 @@ and OpenAI are supported, each through its official SDK with structured JSON out
 1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
-   the plain-text body and the HTML markup, whichever the message has. A message attached inline is
+   the plain-text body and the HTML markup, whichever the message has. It also gets the `List-Unsubscribe`,
+   `List-Id` and `Precedence` header fields, which bulk senders add, and each attachment's file name, type
+   and size and whether it is inline, but nothing an attachment contains. A message attached inline is
    read into the body; a message nested inside that one counts as an attachment. A plain part is often a stub
    that points at the HTML, so neither is chosen over the other. The HTML goes as sent, comments and
    scripts included, apart from its `<style>` elements: a long stylesheet would use up the body limit
@@ -103,8 +105,8 @@ yet can stay in the file.
 | `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
 The prompt also holds each header field value to one line of 512 UTF-16 units (separately for a
-sender's display name and address) and includes up to 16 attachment names of up to 128 units each,
-with a count of any left out.
+sender's display name and address) and lists up to 16 attachments, with a count of any left out. A file
+name, an attachment's type and the value of a bulk-mail header field are cut to 128 units each.
 
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.

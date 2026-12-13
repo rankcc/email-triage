@@ -14,6 +14,7 @@ describe('readMail', () => {
             fromName: 'GitHub',
             subject: 'Your sign-in code',
             date: '2026-12-02T10:00:00.000Z',
+            bulkHeaders: [],
             text: 'Your code is 482913. It expires in 10 minutes.',
             html: '',
             attachments: [],
@@ -76,13 +77,27 @@ describe('readMail', () => {
         expect(mail.html).toBe('<p>HTML version</p>')
     })
 
-    it('lists attachments by file name, leaving out unnamed inline parts', async () => {
+    it('lists each attachment, named or not, with its type, its size and whether it is inline', async () => {
         const attachments = [
             { filename: 'invoice.pdf', type: 'application/pdf', content: '%PDF' },
             { filename: null, type: 'image/png', content: 'png', inline: true },
         ]
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, attachments })), ENVELOPE)
-        expect(mail.attachments).toEqual(['invoice.pdf'])
+        expect(mail.attachments).toEqual([
+            { name: 'invoice.pdf', type: 'application/pdf', bytes: 4, inline: false },
+            { name: '', type: 'image/png', bytes: 3, inline: true },
+        ])
+    })
+
+    // What a bulk sender adds says more about a mail of images than its body does
+    it('keeps the bulk-mail header fields the mail has, as sent', async () => {
+        const headers = { 'List-ID': 'Shop News <news.shop.example>', Precedence: 'bulk', 'List-Unsubscribe': '<https://shop.example/unsub?u=1>', 'X-Mailer': 'Shop' }
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, headers })), ENVELOPE)
+        expect(mail.bulkHeaders).toEqual([
+            { name: 'List-Unsubscribe', value: '<https://shop.example/unsub?u=1>' },
+            { name: 'List-Id', value: 'Shop News <news.shop.example>' },
+            { name: 'Precedence', value: 'bulk' },
+        ])
     })
 
     // The parser keeps a copy of the message for each level it reads into, so a small mail
