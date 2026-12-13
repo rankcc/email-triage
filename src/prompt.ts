@@ -51,8 +51,8 @@ function system(config: Config): string {
 function user(mail: Mail, maxBodyChars: number, nonce: string): string {
     const address = oneLine(mail.from)
     const from = mail.fromName === '' ? address : `${oneLine(mail.fromName)} <${address}>`
-    // Attached files first: a mail of many inline images must not push its one invoice past the limit
-    const files = [...mail.attachments].sort((a, b) => Number(a.inline) - Number(b.inline))
+    // Named files first: a mail of many unnamed inline images must not push its one invoice past the limit
+    const files = [...mail.attachments].sort((a, b) => Number(a.name === '') - Number(b.name === ''))
     const attachments = files.slice(0, MAX_ATTACHMENTS).map(describe)
     // The file that matters may be past the limit, so the model is told the list is not whole
     if (mail.attachments.length > MAX_ATTACHMENTS) attachments.push(`and ${mail.attachments.length - MAX_ATTACHMENTS} more`)
