@@ -175,6 +175,32 @@ describe('triage', () => {
         expect(net.webhooks).toEqual([])
     })
 
+    it('drops mail whose tag has no forward: the webhooks still run and nothing is rejected', async () => {
+        const { message, forwards, rejections } = incoming()
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, config(TOML.replace('actions = ["main", "sms"]', 'actions = ["sms"]')), d)
+
+        expect(forwards).toEqual([])
+        expect(rejections).toEqual([])
+        expect(net.webhooks).toHaveLength(1)
+        expect(logs).toEqual([
+            ['info', { message: 'otp by llm', tag: 'otp', by: 'llm', sender_domain: 'github.com', forwarded: [], webhooks: [{ name: 'sms', status: 'sent' }], ms: 250 }],
+        ])
+    })
+
+    it('drops mail whose tag has no actions', async () => {
+        const { message, forwards, rejections } = incoming()
+        const net = network({ reason: 'Promotion.', tag: 'ad', params: { code: null } })
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, config(TOML.replace('actions = ["ads"]', 'actions = []')), d)
+
+        expect(forwards).toEqual([])
+        expect(rejections).toEqual([])
+        expect(net.webhooks).toEqual([])
+        expect(logs[0]).toEqual(['info', { message: 'ad by llm', tag: 'ad', by: 'llm', sender_domain: 'github.com', forwarded: [], webhooks: [], ms: 250 }])
+    })
+
     it('skips a webhook when the model leaves a required value empty, and warns', async () => {
         const { message, forwards } = incoming()
         const net = network({ ...OTP, params: { code: null } })
