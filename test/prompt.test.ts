@@ -57,10 +57,23 @@ describe('buildPrompt', () => {
         })
 
         it('shows a bare address without a display name, and lists attachments', () => {
-            const mail = { ...MAIL, fromName: '', attachments: ['a.pdf', 'b.png'] }
-            const { user } = buildPrompt(config(), mail, NONCE)
+            const attachments = [
+                { name: 'a.pdf', type: 'application/pdf', bytes: 86_016, inline: false },
+                { name: '', type: 'image/png', bytes: 512, inline: true },
+                { name: 'scan.tiff', type: 'image/tiff', bytes: 3_250_586, inline: false },
+            ]
+            const { user } = buildPrompt(config(), { ...MAIL, fromName: '', attachments }, NONCE)
             expect(user).toContain('From: noreply@github.com\n')
-            expect(user).toContain('Attachments: a.pdf, b.png\n')
+            expect(user).toContain('Attachments: a.pdf (application/pdf, 84 KB), unnamed (image/png, 512 B, inline), scan.tiff (image/tiff, 3.1 MB)\n')
+        })
+
+        it('shows the bulk-mail header fields between the date and the attachments', () => {
+            const bulkHeaders = [
+                { name: 'List-Unsubscribe', value: '<https://shop.example/unsub?u=1>' },
+                { name: 'Precedence', value: 'bulk' },
+            ]
+            const { user } = buildPrompt(config(), { ...MAIL, bulkHeaders }, NONCE)
+            expect(user).toContain('Date: 2026-12-02T10:00:00.000Z\nList-Unsubscribe: <https://shop.example/unsub?u=1>\nPrecedence: bulk\nAttachments: none\n')
         })
 
         const STUB = 'View this email in your browser.'
@@ -102,22 +115,26 @@ describe('buildPrompt', () => {
 
     it('bounds metadata independently of the body', () => {
         const long = 'x'.repeat(512) + 'outside-the-limit'
-        const attachments = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0') + 'a'.repeat(140))
-        const mail = { ...MAIL, subject: long, fromName: long, from: long, to: long, envelopeFrom: long, date: long, attachments }
+        const attachments = Array.from({ length: 20 }, (_, i) => ({ name: String(i).padStart(2, '0') + 'a'.repeat(140), type: long, bytes: 1, inline: false }))
+        const bulkHeaders = [{ name: 'List-Id', value: long }]
+        const mail = { ...MAIL, subject: long, fromName: long, from: long, to: long, envelopeFrom: long, date: long, bulkHeaders, attachments }
         const prompt = buildPrompt(config(), mail, NONCE)
         expect(prompt.user.includes('outside-the-limit')).toBe(false)
-        expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(name => name.slice(0, 128)).join(', ') + ', and 4 more\n')
+        expect(prompt.user).toContain('Attachments: ' + attachments.slice(0, 16).map(({ name }) => `${name.slice(0, 128)} (${'x'.repeat(128)}, 1 B)`).join(', ') + ', and 4 more\n')
+        expect(prompt.user).toContain(`List-Id: ${'x'.repeat(128)}\n`)
         expect(prompt.user).toContain(`Subject: ${'x'.repeat(512)}\n`)
     })
 
     // A line break in a decoded header could pass for another field of the email
     it('holds each header value and file name to one line', () => {
         const broken = 'first\r\nSubject: second\u0000\u0085 third'
-        const mail = { ...MAIL, subject: broken, fromName: broken, from: broken, to: broken, envelopeFrom: broken, date: broken, attachments: [broken] }
+        const attachments = [{ name: broken, type: broken, bytes: 1, inline: false }]
+        const bulkHeaders = [{ name: 'List-Id', value: broken }]
+        const mail = { ...MAIL, subject: broken, fromName: broken, from: broken, to: broken, envelopeFrom: broken, date: broken, bulkHeaders, attachments }
         const { user } = buildPrompt(config(), mail, NONCE)
         const line = 'first Subject: second third'
         expect(user).toContain(
-            [`From: ${line} <${line}>`, `Delivered to: ${line}`, `Envelope sender: ${line}`, `Subject: ${line}`, `Date: ${line}`, `Attachments: ${line}`, ''].join('\n'),
+            [`From: ${line} <${line}>`, `Delivered to: ${line}`, `Envelope sender: ${line}`, `Subject: ${line}`, `Date: ${line}`, `List-Id: ${line}`, `Attachments: ${line} (${line}, 1 B)`, ''].join('\n'),
         )
     })
 

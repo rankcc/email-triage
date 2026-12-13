@@ -5,6 +5,7 @@ export interface TestMail {
     subject?: string | undefined
     text?: string | undefined
     html?: string | undefined
+    headers?: Record<string, string>
     attachments?: { filename: string | null; type: string; content: string; inline?: boolean }[]
 }
 
@@ -21,6 +22,7 @@ export function mime(mail: TestMail = DEFAULT_MAIL): string {
     if (mail.to !== undefined) lines.push(`To: ${mail.to}`)
     if (mail.subject !== undefined) lines.push(`Subject: ${encodeWord(mail.subject)}`)
     lines.push('Date: Wed, 02 Dec 2026 10:00:00 +0000', 'Message-ID: <test@example.com>', 'MIME-Version: 1.0')
+    for (const [name, value] of Object.entries(mail.headers ?? {})) lines.push(`${name}: ${value}`)
 
     const parts: string[][] = []
     const texts: string[][] = []
