@@ -279,7 +279,7 @@ function tagActions(
     actions: Map<string, { action: Action; placeholders: Placeholders }>,
     where: string,
 ): Action[] {
-    if (!Array.isArray(value) || value.length === 0) fail(`${where}: actions is required`)
+    if (!Array.isArray(value)) fail(`${where}: actions is required`)
 
     const resolved: Action[] = []
     for (const name of value) {
@@ -293,7 +293,6 @@ function tagActions(
         }
         resolved.push(found.action)
     }
-    if (!resolved.some((action) => action.type === 'forward')) fail(`${where}: needs at least one forward action, or its mail would be lost`)
     return resolved
 }
 

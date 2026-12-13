@@ -198,15 +198,14 @@ describe('parseConfig', () => {
         })
 
         it('requires actions that exist, each once', () => {
-            expect(failure(edit('actions = ["ads"]', 'actions = []'))).toBe('tags[1] (ad): actions is required')
+            expect(failure(edit('actions = ["ads"]\n', ''))).toBe('tags[1] (ad): actions is required')
             expect(failure(edit('actions = ["ads"]', 'actions = ["adz"]'))).toBe('tags[1] (ad): no action "adz"')
             expect(failure(edit('actions = ["ads"]', 'actions = ["ads", "ads"]'))).toBe('tags[1] (ad): action "ads" is listed twice')
         })
 
-        it('requires every tag to forward somewhere, so no tag can lose mail', () => {
-            expect(failure(edit('actions = ["main", "sms"]', 'actions = ["sms"]'))).toBe(
-                'tags[0] (otp): needs at least one forward action, or its mail would be lost',
-            )
+        it('lets a tag run no forward, or no action at all', () => {
+            const { tags } = parseConfig(edit('actions = ["main", "sms"]', 'actions = ["sms"]', edit('actions = ["ads"]', 'actions = []')))
+            expect(tags.map((tag) => tag.actions.map((action) => action.name))).toEqual([['sms'], [], ['main']])
         })
 
         it('requires param names usable as placeholders, apart from the built-in ones', () => {

@@ -2,7 +2,7 @@
 
 An email Worker for Cloudflare Email Routing that asks an LLM to tag each incoming message, then runs
 that tag's actions: forward the message unchanged, or post a JSON webhook. Tags, actions and the model
-are set in one TOML file. The rules that keep mail safe are in code, so no config can turn them off.
+are set in one TOML file. How mail is read and what happens on a failure are fixed in code.
 
 ```text
 Email Routing ──→ read the message ──→ the model picks a tag ──→ the tag's actions
@@ -28,7 +28,9 @@ and OpenAI are supported, each through its official SDK with structured JSON out
    random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
-4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below.
+4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
+   with no forward, the default tag included, drops the message: its webhooks still run, and nothing
+   delivers or rejects it.
 
 If anything keeps the model from deciding (an unreadable message, a missing key, an API error or
 refusal, an answer naming no tag), the message gets the default tag.
@@ -147,15 +149,13 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 | `tag` | yes | The name the model answers with and `X-Triage` shows; matches `^[a-z][a-z0-9_-]{0,31}$` |
 | `description` | yes | What belongs here. It is all the model knows about the tag |
 | `params` | no | Fields to extract: each name, matching `^[a-z][a-z0-9_]{0,31}$`, with a description of what to return and in which format. A value is kept as one line of up to 2000 characters. Built-in placeholder names are reserved |
-| `actions` | yes | Action names. Forwards run first, in this order; then the webhooks run together |
+| `actions` | yes | Action names; `[]` is allowed. Forwards run first, in this order; then the webhooks run together. Without a forward the message is dropped |
 
 ### Checked at startup
 
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
 - A `${` that does not begin a `${VAR}`, or a near miss of a placeholder such as `{Code}`, is an error
   instead of being sent as written.
-- Every tag has at least one forward, so no tag can drop mail. There is no reject or drop action;
-  only a message Cloudflare will not forward is rejected.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill.
 
@@ -189,7 +189,7 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 | `message` | Summary for log viewers |
 | `tag`, `by` | As in `X-Triage`. Absent for an unforwardable message |
 | `sender_domain` | The domain of the From address |
-| `forwarded` | The destinations the message was forwarded to |
+| `forwarded` | The destinations the message was forwarded to; empty when its tag has no forward |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |
 | `webhooks` | `sent`, `skipped` or `failed` per webhook, with the reason when not sent. On an error line these are the `error_actions` |
 | `fallback` | Why the model did not decide: `provider_error`, `invalid_verdict`, `triage_error` or `message_too_large`, as in `X-Triage-Reason` |
