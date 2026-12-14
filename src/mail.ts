@@ -15,9 +15,7 @@ export interface Mail {
     to: string
     from: string
     fromName: string
-    // The mailboxes in the To and Cc header fields, as the sender wrote them. Mail that another
-    // mailbox forwards on reaches the Worker addressed to the Worker's own route, so the alias it
-    // was sent to is found here, not in to.
+    // As the sender wrote them. Forwarded mail has the alias it was sent to here, not in to
     toHeader: Recipient[]
     ccHeader: Recipient[]
     subject: string
@@ -124,7 +122,6 @@ export function readHeaderMetadata(headers: Headers): Pick<Mail, 'from' | 'subje
     }
 }
 
-// Each mailbox in a header field, the members of a group included
 function recipients(addresses: Address[] | undefined): Recipient[] {
     return (addresses ?? []).flatMap((address) => (address.group === undefined ? [address] : address.group)).map(({ address, name }) => ({ address, name }))
 }

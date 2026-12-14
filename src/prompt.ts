@@ -11,9 +11,8 @@ export interface Prompt {
 
 const REASON = 'One short sentence on why the tag fits, in English, without quoting the email.'
 const MAX_ATTACHMENTS = 16
-// For each of To and Cc; a mail to a long list need not fill the prompt with it
+// For each of To and Cc
 const MAX_RECIPIENTS = 16
-// For a file name, a content type, a bulk-mail header value, and a To or Cc name or address
 const MAX_DETAIL_CHARS = 128
 
 export function buildPrompt(config: Config, mail: Mail, nonce: string): Prompt {
@@ -90,7 +89,6 @@ function user(mail: Mail, maxBodyChars: number, nonce: string): string {
     return [...lines, nonce, ...cuts].join('\n')
 }
 
-// As a mail shows them, each part held to the limit of a header value unless another is given
 function named(address: string, name: string, max?: number): string {
     return name === '' ? oneLine(address, max) : `${oneLine(name, max)} <${oneLine(address, max)}>`
 }

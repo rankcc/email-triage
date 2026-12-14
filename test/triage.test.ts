@@ -427,7 +427,6 @@ describe('when a forward fails', () => {
     })
 })
 
-// Mail the person's backup mailbox forwards on arrives addressed to the Worker's own route
 it('shows the model the To and Cc of forwarded mail next to where it was delivered, and keeps {to} the envelope', async () => {
     const { message } = incoming()
     message.to = 'triage@worker.example'

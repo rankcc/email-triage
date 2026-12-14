@@ -133,8 +133,6 @@ describe('readMail', () => {
         expect(mail).toMatchObject({ from: '', fromName: '', toHeader: [], ccHeader: [], subject: '', text: '', html: '', date: '' })
     })
 
-    // Mail forwarded on from another mailbox reaches the Worker addressed to its own route, so
-    // the alias it was sent to is only in these fields
     it('lists every mailbox in To and Cc, group members included, apart from the envelope', async () => {
         const headers = { Cc: 'Team: a@example.org, B <b@example.org>;, c@example.org' }
         const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, to: 'Shop <shop@alias.example>, me@example.net', headers })), { from: 'x@gmail.example', to: 'triage@worker.example' })
