@@ -166,13 +166,21 @@ describe('the alias a mail was sent to', () => {
 
     it('matches only the domains listed, not their subdomains or look-alikes', async () => {
         for (const to of ['x@mail.alias.example', 'x@alias.example.org', 'x@notalias.example', '"x@alias.example"@example.org']) {
-            expect(await read(to)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+            expect(await read(to)).toMatchObject({ to: 'triage@worker.example', toSource: 'unknown' })
         }
     })
 
-    it('falls back to the envelope recipient when neither To nor Cc has one, or there is no To', async () => {
-        expect(await read('friend@example.org', { Cc: 'other@example.org' })).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
-        expect(await read(undefined)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+    it('keeps the envelope recipient, as unknown, when neither To nor Cc has one, or there is no To', async () => {
+        expect(await read('friend@example.org', { Cc: 'other@example.org' })).toMatchObject({ to: 'triage@worker.example', toSource: 'unknown' })
+        expect(await read(undefined)).toMatchObject({ to: 'triage@worker.example', toSource: 'unknown' })
+    })
+
+    // Mail Email Routing delivers straight to an alias: the sender cannot choose the envelope recipient
+    it('is the envelope recipient when that is on an alias domain, whatever the headers say', async () => {
+        const direct = (to: string) => readMail(stream(mime({ ...DEFAULT_MAIL, to })), { from: FORWARDED.from, to: 'real@alias.example' }, ALIASES)
+        expect(await direct('spoof@alias.example')).toMatchObject({ to: 'real@alias.example', toSource: 'envelope' })
+        expect(await direct('friend@example.org')).toMatchObject({ to: 'real@alias.example', toSource: 'envelope' })
+        expect(readHeaderMetadata(new Headers({ To: 'spoof@alias.example' }), 'Real@Alias.example', ALIASES)).toMatchObject({ to: 'Real@Alias.example', toSource: 'envelope' })
     })
 
     it('is the envelope recipient, as before, when no alias domains are configured', async () => {
@@ -184,7 +192,7 @@ describe('the alias a mail was sent to', () => {
         const headers = new Headers({ From: 'Shop <hello@shop.example>', To: 'friend@example.org', Cc: 'Me <shop@alias.example>' })
         expect(readHeaderMetadata(headers, FORWARDED.to, ALIASES)).toEqual({ from: 'hello@shop.example', subject: '', to: 'shop@alias.example', toSource: 'cc' })
         expect(readHeaderMetadata(headers, FORWARDED.to, [])).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
-        expect(readHeaderMetadata(new Headers(), FORWARDED.to, ALIASES)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+        expect(readHeaderMetadata(new Headers(), FORWARDED.to, ALIASES)).toMatchObject({ to: 'triage@worker.example', toSource: 'unknown' })
     })
 })
 

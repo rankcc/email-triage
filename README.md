@@ -163,10 +163,12 @@ collects the aliases first and forwards mail on to the Worker, the envelope reci
 own address and no longer tells the aliases apart, but the message's `To` and `Cc` header fields still
 name the alias it was sent to.
 
-With `alias_domains` set, the Worker takes the first address on one of those domains, looking through
-`To` and then `Cc`, group members included. The model sees it as `Delivered to`, marked with the field it
-came from, and `{to}` holds it. A message with no such address, as when the alias was in `Bcc`, keeps the
-envelope recipient, and the model is told the alias is unknown, so it sorts the message by its content.
+With `alias_domains` set, an envelope recipient on one of those domains is still the alias: Email
+Routing delivered the message there, and the sender cannot choose it. Otherwise the Worker takes the
+first address on one of those domains, looking through `To` and then `Cc`, group members included. The
+model sees the alias as `Delivered to`, marked with where it came from, and `{to}` holds it. A message
+with neither, as when the alias was in `Bcc`, keeps the envelope recipient, and the model is told the
+alias is unknown, so it sorts the message by its content.
 Mail too large to parse, and mail Cloudflare will not forward, are read the same way from their headers.
 
 The sender writes these header fields, so the alias only helps sort the message. It proves nothing

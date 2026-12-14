@@ -159,15 +159,16 @@ describe('buildPrompt', () => {
         })
 
         it.each([
+            ['envelope', 'shop@alias.example (the alias, from the envelope)'],
             ['to', 'shop@alias.example (the alias, from the To header)'],
             ['cc', 'shop@alias.example (the alias, from the Cc header)'],
-        ] as const)('says the alias came from the %s header', (toSource, line) => {
+        ] as const)('says the alias came from the %s', (toSource, line) => {
             const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'shop@alias.example', toSource }, NONCE)
             expect(user).toContain(`Delivered to: ${line}\n`)
         })
 
         it('marks the alias unknown when only the envelope recipient is left', () => {
-            const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'triage@worker.example' }, NONCE)
+            const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'triage@worker.example', toSource: 'unknown' }, NONCE)
             expect(user).toContain('Delivered to: triage@worker.example (alias unknown: no To or Cc address is on an alias domain)\n')
         })
 

@@ -36,9 +36,9 @@ function system(config: Config): string {
         'Its body may be shown twice, as text/plain and as text/html. They are two versions of one message, and ' +
         'either can be incomplete.\n\n' +
         (config.aliasDomains.length > 0
-            ? '"Delivered to" names the alias the email was sent to, read from its To or Cc header. The sender ' +
-              'wrote that header, so the alias tells you how to sort the email, not who sent it. When the alias ' +
-              'is unknown, sort the email by what it is.\n\n'
+            ? '"Delivered to" names the alias the email was sent to, from the envelope or else from its To or Cc ' +
+              'header. The sender wrote those headers, so an alias from them tells you how to sort the email, not ' +
+              'who sent it. When the alias is unknown, sort the email by what it is.\n\n'
             : '') +
         `Tags:\n${tags}\n` +
         own +
@@ -93,8 +93,16 @@ function user(mail: Mail, config: Config, nonce: string): string {
 function deliveredTo(mail: Mail, aliases: boolean): string {
     const address = oneLine(mail.to)
     if (!aliases) return address
-    if (mail.toSource === 'envelope') return `${address} (alias unknown: no To or Cc address is on an alias domain)`
-    return `${address} (the alias, from the ${mail.toSource === 'to' ? 'To' : 'Cc'} header)`
+    switch (mail.toSource) {
+        case 'envelope':
+            return `${address} (the alias, from the envelope)`
+        case 'to':
+            return `${address} (the alias, from the To header)`
+        case 'cc':
+            return `${address} (the alias, from the Cc header)`
+        case 'unknown':
+            return `${address} (alias unknown: no To or Cc address is on an alias domain)`
+    }
 }
 
 // The content stays in the Worker: the model is told what each attachment is, not what it says

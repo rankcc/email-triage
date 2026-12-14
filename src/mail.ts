@@ -29,8 +29,10 @@ export interface Mail {
     attachments: Attachment[]
 }
 
-// The header the alias was found in, or the envelope: always the envelope without alias domains
-export type RecipientSource = 'to' | 'cc' | 'envelope'
+// Where the alias came from. Without alias domains it is always the envelope. With them, unknown
+// means the envelope recipient is kept though it is not on an alias domain, as for forwarded mail
+// whose To and Cc name no alias.
+export type RecipientSource = 'envelope' | 'to' | 'cc' | 'unknown'
 
 const BULK_HEADERS = ['List-Unsubscribe', 'List-Id', 'Precedence']
 
@@ -124,21 +126,21 @@ export function readHeaderMetadata(headers: Headers, envelopeTo: string, aliasDo
 }
 
 // Mail that another mailbox forwards on reaches the Worker addressed to the Worker's own route,
-// so the envelope no longer names the alias it was sent to; the To and Cc headers still do. The
-// first address on an alias domain is taken, To before Cc. The sender writes these headers, so
-// the alias sorts the mail and proves nothing about who sent it.
+// so the envelope no longer names the alias it was sent to; the To and Cc headers still do. An
+// envelope recipient on an alias domain was routed there and the sender cannot choose it, so it
+// comes first. Otherwise the first address on an alias domain is taken, To before Cc. The sender
+// writes these headers, so such an alias sorts the mail and proves nothing about who sent it.
 export function recipient(
     fields: { to: Address[] | undefined; cc: Address[] | undefined },
     envelopeTo: string,
     aliasDomains: readonly string[],
 ): Pick<Mail, 'to' | 'toSource'> {
-    if (aliasDomains.length > 0) {
-        for (const source of ['to', 'cc'] as const) {
-            const found = mailboxes(fields[source]).find((address) => aliasDomains.includes(senderDomain(address)))
-            if (found !== undefined) return { to: found, toSource: source }
-        }
+    if (aliasDomains.length === 0 || aliasDomains.includes(senderDomain(envelopeTo))) return { to: envelopeTo, toSource: 'envelope' }
+    for (const source of ['to', 'cc'] as const) {
+        const found = mailboxes(fields[source]).find((address) => aliasDomains.includes(senderDomain(address)))
+        if (found !== undefined) return { to: found, toSource: source }
     }
-    return { to: envelopeTo, toSource: 'envelope' }
+    return { to: envelopeTo, toSource: 'unknown' }
 }
 
 // Each address in a header field, members of a group included
