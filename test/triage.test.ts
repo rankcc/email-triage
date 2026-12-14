@@ -73,7 +73,7 @@ describe('triage', () => {
         const net = network(OTP)
         await triage(message, ENV, config(), deps(net.fetch).deps)
         expect(net.prompts[0]).toContain(DEFAULT_MAIL.text)
-        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm')
+        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm; model=claude-opus-5-5')
     })
 
     it('runs default actions from headers without opening mail one byte over 20 MiB', async () => {
@@ -137,7 +137,7 @@ describe('triage', () => {
         expect(net.prompts).toHaveLength(1)
         expect(net.prompts[0]).toContain(`${NONCE}\nFrom: GitHub <noreply@github.com>`)
         expect(forwards).toEqual([
-            { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm', 'x-triage-reason': 'A sign-in code from GitHub.', 'x-triage-id': ID } },
+            { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm; model=claude-opus-5-5', 'x-triage-reason': 'A sign-in code from GitHub.', 'x-triage-id': ID } },
         ])
         expect(net.webhooks).toEqual([{ url: 'https://notify.example.com/webhook?channels=voice', body: { title: '482913 github.com', level: 'high' } }])
         expect(logs).toEqual([
@@ -147,6 +147,7 @@ describe('triage', () => {
                     message: 'otp by llm',
                     tag: 'otp',
                     by: 'llm',
+                    model: 'claude-opus-5-5',
                     triage_id: ID,
                     sender_domain: 'github.com',
                     forwarded: ['me@example.com'],
@@ -164,9 +165,26 @@ describe('triage', () => {
         const { deps: d, logs } = deps(network(OTP).fetch)
         await triage(message, ENV, config(), d)
 
-        expect(forwards[0]!.headers['x-triage']).toBe('otp; by=llm')
+        expect(forwards[0]!.headers['x-triage']).toBe('otp; by=llm; model=claude-opus-5-5')
         expect(logs[0]![0]).toBe('info')
         expect(logs[0]![1]).not.toHaveProperty('forged_headers')
+    })
+
+    it('names no model when the default tag was used, in the header or the log', async () => {
+        const { message, forwards } = incoming()
+        const { deps: d, logs } = deps(network({ status: 500 }).fetch)
+        await triage(message, ENV, config(), d)
+        expect(forwards[0]!.headers['x-triage']).toBe('important; by=fallback')
+        expect(logs[0]![1]).not.toHaveProperty('model')
+    })
+
+    // The config takes any model name, and one with a ";" would read as another parameter
+    it('keeps a model name that is not a plain token out of the header, and logs it', async () => {
+        const { message, forwards } = incoming()
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        await triage(message, ENV, config(TOML.replace('model = "claude-opus-5-5"', 'model = "odd; by=fallback"')), d)
+        expect(forwards[0]!.headers['x-triage']).toBe('otp; by=llm')
+        expect(logs[0]![1].model).toBe('odd; by=fallback')
     })
 
     it('routes another tag to its own actions', async () => {
@@ -187,7 +205,7 @@ describe('triage', () => {
         expect(rejections).toEqual([])
         expect(net.webhooks).toHaveLength(1)
         expect(logs).toEqual([
-            ['info', { message: 'otp by llm', tag: 'otp', by: 'llm', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [{ name: 'sms', status: 'sent' }], ms: 250 }],
+            ['info', { message: 'otp by llm', tag: 'otp', by: 'llm', model: 'claude-opus-5-5', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [{ name: 'sms', status: 'sent' }], ms: 250 }],
         ])
     })
 
@@ -200,7 +218,7 @@ describe('triage', () => {
         expect(forwards).toEqual([])
         expect(rejections).toEqual([])
         expect(net.webhooks).toEqual([])
-        expect(logs[0]).toEqual(['info', { message: 'ad by llm', tag: 'ad', by: 'llm', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [], ms: 250 }])
+        expect(logs[0]).toEqual(['info', { message: 'ad by llm', tag: 'ad', by: 'llm', model: 'claude-opus-5-5', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [], ms: 250 }])
     })
 
     it('skips a webhook when the model leaves a required value empty, and warns', async () => {
@@ -513,7 +531,7 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         const net = network(OTP)
         await triage(message, ENV, config(), deps(net.fetch).deps)
         expect(rejections).toEqual([])
-        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm')
+        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm; model=claude-opus-5-5')
     })
 
     it('reports an error action that fails without losing the error it was reporting', async () => {

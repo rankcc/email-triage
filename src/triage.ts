@@ -16,6 +16,8 @@ export interface LogEntry {
     // Absent for mail that was never classified
     tag?: string
     by?: 'llm' | 'fallback'
+    // The configured model, when it decided
+    model?: string
     // The forwarded mail's X-Triage-Id, to match a delivered mail to its line. Absent when tag is
     triage_id?: string
     sender_domain: string
@@ -59,6 +61,8 @@ export interface IncomingMail extends Forwardable {
 const MAX_HEADER_TEXT = 200
 const MAX_PARSE_BYTES = 20 * 1024 * 1024
 const MAX_DETAIL = 200
+// Any other model name would break the "; name=value" form of X-Triage
+const PLAIN_MODEL = /^[A-Za-z0-9._:/-]+$/
 
 interface FallbackDiagnostic {
     fallback: 'provider_error' | 'invalid_verdict' | 'triage_error' | 'message_too_large'
@@ -123,8 +127,10 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const tag = verdict?.tag ?? config.defaultTag
     const by = verdict === undefined ? 'fallback' : 'llm'
 
+    const model = verdict === undefined ? undefined : config.llm.model
     const id = deps.id()
-    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}`, 'X-Triage-Id': id }
+    const named = model !== undefined && PLAIN_MODEL.test(model) ? `; model=${model}` : ''
+    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}${named}`, 'X-Triage-Id': id }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
@@ -139,6 +145,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         message: `${tag.name} by ${by}`,
         tag: tag.name,
         by,
+        ...(model !== undefined && { model }),
         triage_id: id,
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
