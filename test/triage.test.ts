@@ -6,6 +6,7 @@ import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENV = { ANTHROPIC_API_KEY: 'sk-ant-test', NOTIFY_TOKEN: 'nr_secret' }
 const NONCE = 'EMAIL-test-nonce'
+const ID = '0193c8a1-7b2e-7c4d-9a5f-3e6b1d2c4f80'
 
 function incoming(fail?: string) {
     const forwards: { to: string; headers: Record<string, string> }[] = []
@@ -59,7 +60,7 @@ function deps(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<R
     let clock = 1_000
     return {
         logs,
-        deps: { fetch, log: (level: LogLevel, entry: LogEntry) => logs.push([level, entry]), nonce: () => NONCE, now: () => (clock += 250) },
+        deps: { fetch, log: (level: LogLevel, entry: LogEntry) => logs.push([level, entry]), id: () => ID, nonce: () => NONCE, now: () => (clock += 250) },
     }
 }
 
@@ -89,7 +90,7 @@ describe('triage', () => {
         expect(readRaw).not.toHaveBeenCalled()
         expect(net.prompts).toHaveLength(0)
         expect(forwards).toEqual([{ to: 'me@example.com', headers: {
-            'x-triage': 'important; by=fallback', 'x-triage-reason': 'message_too_large',
+            'x-triage': 'important; by=fallback', 'x-triage-reason': 'message_too_large', 'x-triage-id': ID,
         } }])
         expect(net.webhooks[0]?.body).toMatchObject({ title: 'me@example.org Invoice' })
         expect(logs[0]?.[1].fallback).toBe('message_too_large')
@@ -136,7 +137,7 @@ describe('triage', () => {
         expect(net.prompts).toHaveLength(1)
         expect(net.prompts[0]).toContain(`${NONCE}\nFrom: GitHub <noreply@github.com>`)
         expect(forwards).toEqual([
-            { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm', 'x-triage-reason': 'A sign-in code from GitHub.' } },
+            { to: 'me@example.com', headers: { 'x-triage': 'otp; by=llm', 'x-triage-reason': 'A sign-in code from GitHub.', 'x-triage-id': ID } },
         ])
         expect(net.webhooks).toEqual([{ url: 'https://notify.example.com/webhook?channels=voice', body: { title: '482913 github.com', level: 'high' } }])
         expect(logs).toEqual([
@@ -146,6 +147,7 @@ describe('triage', () => {
                     message: 'otp by llm',
                     tag: 'otp',
                     by: 'llm',
+                    triage_id: ID,
                     sender_domain: 'github.com',
                     forwarded: ['me@example.com'],
                     webhooks: [{ name: 'sms', status: 'sent' }],
@@ -185,7 +187,7 @@ describe('triage', () => {
         expect(rejections).toEqual([])
         expect(net.webhooks).toHaveLength(1)
         expect(logs).toEqual([
-            ['info', { message: 'otp by llm', tag: 'otp', by: 'llm', sender_domain: 'github.com', forwarded: [], webhooks: [{ name: 'sms', status: 'sent' }], ms: 250 }],
+            ['info', { message: 'otp by llm', tag: 'otp', by: 'llm', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [{ name: 'sms', status: 'sent' }], ms: 250 }],
         ])
     })
 
@@ -198,7 +200,7 @@ describe('triage', () => {
         expect(forwards).toEqual([])
         expect(rejections).toEqual([])
         expect(net.webhooks).toEqual([])
-        expect(logs[0]).toEqual(['info', { message: 'ad by llm', tag: 'ad', by: 'llm', sender_domain: 'github.com', forwarded: [], webhooks: [], ms: 250 }])
+        expect(logs[0]).toEqual(['info', { message: 'ad by llm', tag: 'ad', by: 'llm', triage_id: ID, sender_domain: 'github.com', forwarded: [], webhooks: [], ms: 250 }])
     })
 
     it('skips a webhook when the model leaves a required value empty, and warns', async () => {
@@ -423,7 +425,7 @@ describe('when a forward fails', () => {
         const { message } = incoming('me@example.com')
         const { deps: d, logs } = deps(network({ status: 401 }).fetch)
         await expect(triage(message, ENV, config(), d)).rejects.toThrow()
-        expect(logs[0]![1]).toMatchObject({ by: 'fallback', fallback: 'provider_error', provider_status: 401, error: 'forward_failed' })
+        expect(logs[0]![1]).toMatchObject({ by: 'fallback', triage_id: ID, fallback: 'provider_error', provider_status: 401, error: 'forward_failed' })
     })
 })
 

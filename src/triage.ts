@@ -16,6 +16,8 @@ export interface LogEntry {
     // Absent for mail that was never classified
     tag?: string
     by?: 'llm' | 'fallback'
+    // The forwarded mail's X-Triage-Id, to match a delivered mail to its line. Absent when tag is
+    triage_id?: string
     sender_domain: string
     forwarded?: string[]
     failed_to?: string
@@ -37,6 +39,7 @@ export type Log = (level: LogLevel, entry: LogEntry) => void
 
 export interface Deps {
     fetch: Fetch
+    id: () => string
     log: Log
     nonce: () => string
     now: () => number
@@ -120,7 +123,8 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const tag = verdict?.tag ?? config.defaultTag
     const by = verdict === undefined ? 'fallback' : 'llm'
 
-    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}` }
+    const id = deps.id()
+    const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}`, 'X-Triage-Id': id }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
@@ -135,6 +139,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         message: `${tag.name} by ${by}`,
         tag: tag.name,
         by,
+        triage_id: id,
         sender_domain: values.sender_domain!,
         ...(outcome !== undefined && { forwarded: outcome.forwarded, webhooks: outcome.webhooks }),
         ...diagnostic,
