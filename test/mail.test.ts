@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headerValues, readMail, senderDomain } from '../src/mail'
+import { headerValues, readHeaderMetadata, readMail, senderDomain } from '../src/mail'
 import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENVELOPE = { from: 'bounces+123@em.github.com', to: 'me@example.net' }
@@ -10,6 +10,7 @@ describe('readMail', () => {
         expect(mail).toEqual({
             envelopeFrom: 'bounces+123@em.github.com',
             to: 'me@example.net',
+            toSource: 'envelope',
             from: 'noreply@github.com',
             fromName: 'GitHub',
             subject: 'Your sign-in code',
@@ -129,6 +130,61 @@ describe('readMail', () => {
     it('copes with a mail that has no From, Subject or body', async () => {
         const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
         expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
+    })
+})
+
+// Mail forwarded on from a mailbox that collects the aliases reaches the Worker addressed to its
+// own route, so the alias it was sent to is read from the headers
+describe('the alias a mail was sent to', () => {
+    const ALIASES = ['alias.example', 'other.example']
+    const FORWARDED = { from: 'bounces@gmail.example', to: 'triage@worker.example' }
+    const read = (to: string | undefined, headers: Record<string, string> = {}, aliases: readonly string[] = ALIASES) =>
+        readMail(stream(mime({ ...DEFAULT_MAIL, to, headers })), FORWARDED, aliases)
+
+    it('is the address in To on an alias domain', async () => {
+        expect(await read('Shop <shop@alias.example>')).toMatchObject({ to: 'shop@alias.example', toSource: 'to' })
+    })
+
+    it('is looked for in Cc when no address in To is on an alias domain', async () => {
+        expect(await read('friend@example.org', { Cc: 'Club <club@other.example>' })).toMatchObject({ to: 'club@other.example', toSource: 'cc' })
+        expect(await read(undefined, { Cc: 'club@alias.example' })).toMatchObject({ to: 'club@alias.example', toSource: 'cc' })
+    })
+
+    it('is the first one on an alias domain, To before Cc, when there are several', async () => {
+        const mail = await read('friend@example.org, first@alias.example, second@other.example', { Cc: 'cc@alias.example' })
+        expect(mail).toMatchObject({ to: 'first@alias.example', toSource: 'to' })
+    })
+
+    it('is found inside an address group', async () => {
+        expect(await read('Team: friend@example.org, team@alias.example;')).toMatchObject({ to: 'team@alias.example', toSource: 'to' })
+    })
+
+    // Domains ignore case; the address goes on as written
+    it('matches the domain whatever its case', async () => {
+        expect(await read('Shop@Alias.EXAMPLE')).toMatchObject({ to: 'Shop@Alias.EXAMPLE', toSource: 'to' })
+    })
+
+    it('matches only the domains listed, not their subdomains or look-alikes', async () => {
+        for (const to of ['x@mail.alias.example', 'x@alias.example.org', 'x@notalias.example', '"x@alias.example"@example.org']) {
+            expect(await read(to)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+        }
+    })
+
+    it('falls back to the envelope recipient when neither To nor Cc has one, or there is no To', async () => {
+        expect(await read('friend@example.org', { Cc: 'other@example.org' })).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+        expect(await read(undefined)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+    })
+
+    it('is the envelope recipient, as before, when no alias domains are configured', async () => {
+        expect(await read('shop@alias.example', {}, [])).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+    })
+
+    // Mail too large to parse, and mail Cloudflare will not forward, are known by their headers alone
+    it('is read the same way from the headers alone', () => {
+        const headers = new Headers({ From: 'Shop <hello@shop.example>', To: 'friend@example.org', Cc: 'Me <shop@alias.example>' })
+        expect(readHeaderMetadata(headers, FORWARDED.to, ALIASES)).toEqual({ from: 'hello@shop.example', subject: '', to: 'shop@alias.example', toSource: 'cc' })
+        expect(readHeaderMetadata(headers, FORWARDED.to, [])).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
+        expect(readHeaderMetadata(new Headers(), FORWARDED.to, ALIASES)).toMatchObject({ to: 'triage@worker.example', toSource: 'envelope' })
     })
 })
 

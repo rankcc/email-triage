@@ -9,6 +9,11 @@ default_tag = "inbox"
 # retry runs them again.
 error_actions = ["alert"]
 
+# When another mailbox collects your aliases and forwards mail on to the Worker, the envelope
+# recipient is the Worker's own address. List your alias domains to read the alias from the
+# To and Cc header fields instead; without a match the model is told the alias is unknown.
+# alias_domains = ["alias.example"]
+
 [llm]
 provider = "anthropic"            # or "openai"
 model = "claude-opus-5-5"

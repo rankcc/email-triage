@@ -225,6 +225,28 @@ describe('parseConfig', () => {
         })
     })
 
+    describe('alias_domains', () => {
+        const withAliases = (list: string) => edit('default_tag = "important"', `default_tag = "important"\nalias_domains = ${list}`)
+
+        it('are optional, and lowercased', () => {
+            expect(parseConfig(VALID).aliasDomains).toEqual([])
+            expect(parseConfig(withAliases('[]')).aliasDomains).toEqual([])
+            expect(parseConfig(withAliases('["alias.example", "Mail.Other.EXAMPLE"]')).aliasDomains).toEqual(['alias.example', 'mail.other.example'])
+        })
+
+        it('must be a list of domains, each listed once', () => {
+            expect(failure(withAliases('"alias.example"'))).toBe('alias_domains must be a list of domains')
+            expect(failure(withAliases('["alias.example", "Alias.example"]'))).toBe('alias_domains: "alias.example" is listed twice')
+        })
+
+        it.each(['""', '"localhost"', '"@alias.example"', '"me@alias.example"', '"alias.example."', '"-x.example"', '"alias .example"', '1'])(
+            'rejects %s, which is not a domain',
+            (entry) => {
+                expect(failure(withAliases(`[${entry}]`))).toMatch(/^alias_domains: .* is not a domain such as "example\.com"$/)
+            },
+        )
+    })
+
     describe('error_actions', () => {
         const alert = '\n[actions.alert]\ntype = "webhook"\nurl = "https://hooks.example.com/alert"\nbody = { title = "{error} {sender_domain}", text = "{from} {subject} {to}" }\n'
         const withAlert = (list = '["alert"]', actions = alert) => edit('default_tag = "important"', `default_tag = "important"\nerror_actions = ${list}`) + actions

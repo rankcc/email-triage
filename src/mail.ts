@@ -11,8 +11,11 @@ export interface Attachment {
 
 export interface Mail {
     envelopeFrom: string
-    // The address this mail was delivered to, which tells catch-all aliases apart
+    // The alias this mail was sent to, which tells catch-all aliases apart: an address on an alias
+    // domain in the To or Cc header, or else the address the mail was delivered to
     to: string
+    // Where to came from
+    toSource: RecipientSource
     from: string
     fromName: string
     subject: string
@@ -26,9 +29,16 @@ export interface Mail {
     attachments: Attachment[]
 }
 
+// The header the alias was found in, or the envelope: always the envelope without alias domains
+export type RecipientSource = 'to' | 'cc' | 'envelope'
+
 const BULK_HEADERS = ['List-Unsubscribe', 'List-Id', 'Precedence']
 
-export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | string, envelope: { from: string; to: string }): Promise<Mail> {
+export async function readMail(
+    raw: ReadableStream<Uint8Array> | Uint8Array | string,
+    envelope: { from: string; to: string },
+    aliasDomains: readonly string[] = [],
+): Promise<Mail> {
     // The parser keeps a copy of the message for each nested message it reads into, ten levels
     // by default, so a 10 MiB mail could use up the Worker's memory. One level covers a forwarded
     // message; one inside that is an attachment.
@@ -36,7 +46,7 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
     const from = mailbox(email.from)
     return {
         envelopeFrom: envelope.from,
-        to: envelope.to,
+        ...recipient({ to: email.to, cc: email.cc }, envelope.to, aliasDomains),
         from: from.address,
         fromName: from.name,
         subject: email.subject ?? '',
@@ -104,11 +114,36 @@ export function senderDomain(address: string): string {
     return at === -1 ? '' : address.slice(at + 1).toLowerCase()
 }
 
-export function readHeaderMetadata(headers: Headers): Pick<Mail, 'from' | 'subject'> {
+export function readHeaderMetadata(headers: Headers, envelopeTo: string, aliasDomains: readonly string[]): Pick<Mail, 'from' | 'subject' | 'to' | 'toSource'> {
+    const addresses = (name: string) => addressParser(headers.get(name) ?? '', { flatten: true })
     return {
-        from: addressParser(headers.get('from') ?? '', { flatten: true })[0]?.address ?? '',
+        from: addresses('from')[0]?.address ?? '',
         subject: decodeWords(headers.get('subject') ?? ''),
+        ...recipient({ to: addresses('to'), cc: addresses('cc') }, envelopeTo, aliasDomains),
     }
+}
+
+// Mail that another mailbox forwards on reaches the Worker addressed to the Worker's own route,
+// so the envelope no longer names the alias it was sent to; the To and Cc headers still do. The
+// first address on an alias domain is taken, To before Cc. The sender writes these headers, so
+// the alias sorts the mail and proves nothing about who sent it.
+export function recipient(
+    fields: { to: Address[] | undefined; cc: Address[] | undefined },
+    envelopeTo: string,
+    aliasDomains: readonly string[],
+): Pick<Mail, 'to' | 'toSource'> {
+    if (aliasDomains.length > 0) {
+        for (const source of ['to', 'cc'] as const) {
+            const found = mailboxes(fields[source]).find((address) => aliasDomains.includes(senderDomain(address)))
+            if (found !== undefined) return { to: found, toSource: source }
+        }
+    }
+    return { to: envelopeTo, toSource: 'envelope' }
+}
+
+// Each address in a header field, members of a group included
+function mailboxes(addresses: Address[] | undefined): string[] {
+    return (addresses ?? []).flatMap((address) => (address.group === undefined ? [address.address] : address.group.map((member) => member.address)))
 }
 
 function mailbox(address: Address | undefined): { address: string; name: string } {

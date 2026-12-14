@@ -38,6 +38,9 @@ export interface Tag {
 }
 
 export interface Config {
+    // The domains the person's aliases are on, lowercase. Empty when not configured: then the
+    // envelope recipient stands for the alias, as it does for mail Email Routing delivers directly.
+    aliasDomains: string[]
     defaultTag: Tag
     // Run when a mail was not delivered. Webhooks, since forwarding is what failed.
     errorActions: WebhookAction[]
@@ -64,6 +67,8 @@ const BROKEN_REF = /\$\{(?![A-Za-z_][A-Za-z0-9_]*\})/
 const BROKEN_PLACEHOLDER = /\{(?![a-z][a-z0-9_]*\})\s*[A-Za-z_][\w-]*\s*\}/
 // HTTP's token characters (RFC 9110); fetch rejects any other name on every run
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+// A lowercase host name with at least one dot, as the part of an address after the @
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
 export function isHeaderValue(value: string): boolean {
     // workerd accepts Unicode as UTF-8. HTTP field values allow HTAB, printable bytes and obs-text.
@@ -89,7 +94,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['default_tag', 'error_actions', 'llm', 'actions', 'tags'], '')
+    onlyKeys(root, ['default_tag', 'error_actions', 'alias_domains', 'llm', 'actions', 'tags'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -103,7 +108,22 @@ export function parseConfig(source: string): Config {
     if (defaultTag === undefined) fail(`default_tag: no tag ${JSON.stringify(root.default_tag)}`)
 
     const errorActions = readErrorActions(root.error_actions, actions)
-    return { defaultTag, errorActions, llm, tags }
+    return { aliasDomains: readAliasDomains(root.alias_domains), defaultTag, errorActions, llm, tags }
+}
+
+function readAliasDomains(value: unknown): string[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value)) fail('alias_domains must be a list of domains')
+
+    const domains: string[] = []
+    for (const entry of value) {
+        // Domains ignore case, so one written in capitals still matches
+        const domain = typeof entry === 'string' ? entry.toLowerCase() : undefined
+        if (domain === undefined || !DOMAIN.test(domain)) fail(`alias_domains: ${JSON.stringify(entry)} is not a domain such as "example.com"`)
+        if (domains.includes(domain)) fail(`alias_domains: "${domain}" is listed twice`)
+        domains.push(domain)
+    }
+    return domains
 }
 
 function readErrorActions(value: unknown, actions: Map<string, { action: Action; placeholders: Placeholders }>): WebhookAction[] {

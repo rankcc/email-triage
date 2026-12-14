@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildPrompt } from '../src/prompt'
-import { config, MAIL, TOML } from './fixtures'
+import { ALIASED, config, MAIL, TOML } from './fixtures'
 
 const NONCE = 'EMAIL-0000'
 
@@ -148,6 +148,33 @@ describe('buildPrompt', () => {
         expect(user).toContain(
             [`From: ${line} <${line}>`, `Delivered to: ${line}`, `Envelope sender: ${line}`, `Subject: ${line}`, `Date: ${line}`, `List-Id: ${line}`, `Attachments: ${line} (${line}, 1 B)`, ''].join('\n'),
         )
+    })
+
+    describe('with alias domains', () => {
+        it('tells the model that the alias comes from a header the sender wrote', () => {
+            const { system } = buildPrompt(config(ALIASED), MAIL, NONCE)
+            expect(system).toContain('"Delivered to" names the alias the email was sent to, read from its To or Cc header.')
+            expect(system).toContain('not who sent it')
+            expect(buildPrompt(config(), MAIL, NONCE).system).not.toContain('alias')
+        })
+
+        it.each([
+            ['to', 'shop@alias.example (the alias, from the To header)'],
+            ['cc', 'shop@alias.example (the alias, from the Cc header)'],
+        ] as const)('says the alias came from the %s header', (toSource, line) => {
+            const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'shop@alias.example', toSource }, NONCE)
+            expect(user).toContain(`Delivered to: ${line}\n`)
+        })
+
+        it('marks the alias unknown when only the envelope recipient is left', () => {
+            const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'triage@worker.example' }, NONCE)
+            expect(user).toContain('Delivered to: triage@worker.example (alias unknown: no To or Cc address is on an alias domain)\n')
+        })
+
+        it('holds the alias to one line', () => {
+            const { user } = buildPrompt(config(ALIASED), { ...MAIL, to: 'a\r\nSubject: x@alias.example', toSource: 'to' }, NONCE)
+            expect(user).toContain('Delivered to: a Subject: x@alias.example (the alias, from the To header)\n')
+        })
     })
 
     it('includes the extraction format a param asks for', () => {
