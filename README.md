@@ -42,12 +42,13 @@ refusal, an answer naming no tag), the message gets the default tag.
 
 | Header | Value |
 |---|---|
-| `X-Triage` | `<tag>; by=llm\|fallback` |
+| `X-Triage` | `<tag>; by=llm; model=<model>` when the model decided, naming the configured model, or `<tag>; by=fallback`. A model name with characters outside letters, digits and `._:/-` is left out |
 | `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, `triage_error`, or `message_too_large`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
+| `X-Triage-Id` | A [UUIDv7](https://www.rfc-editor.org/rfc/rfc9562#name-uuid-version-7) for this delivery, also logged as `triage_id`, so a delivered message can be matched to its log line. It begins with the time the message was handled |
 
 Email Routing can add fields to a forwarded message but not remove any. A message that arrives with
-its own `X-Triage` or `X-Triage-Reason` keeps them next to the Worker's, so a filter on these fields
-can be fooled.
+its own `X-Triage`, `X-Triage-Reason` or `X-Triage-Id` keeps them next to the Worker's, so a filter on
+these fields can be fooled.
 
 ## Configuration
 
@@ -187,13 +188,15 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 One line per message, with metadata only: subjects, bodies and the model's reasons are not logged.
 
 ```json
-{"message":"otp by llm","tag":"otp","by":"llm","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
+{"message":"otp by llm","tag":"otp","by":"llm","model":"claude-opus-5-5","triage_id":"0193c8a1-7b2e-7c4d-9a5f-3e6b1d2c4f80","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
 ```
 
 | Field | Value |
 |---|---|
 | `message` | Summary for log viewers |
 | `tag`, `by` | As in `X-Triage`. Absent for an unforwardable message |
+| `model` | The configured model, when it decided |
+| `triage_id` | As in `X-Triage-Id`. Absent for an unforwardable message |
 | `sender_domain` | The domain of the From address |
 | `forwarded` | The destinations the message was forwarded to; empty when its tag has no forward |
 | `failed_to` | The destination whose forward failed, after any successes listed in `forwarded` |

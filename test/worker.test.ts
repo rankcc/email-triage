@@ -46,6 +46,7 @@ describe('the deployed handler', () => {
         const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
 
         const forwards: string[] = []
+        let id: string | null | undefined
         const message = {
             from: 'a@example.org',
             to: 'me@example.net',
@@ -56,6 +57,7 @@ describe('the deployed handler', () => {
             setReject: () => {},
             forward: async (to: string, headers?: Headers) => {
                 forwards.push(`${to} ${headers?.get('x-triage')}`)
+                id = headers?.get('x-triage-id')
                 return { messageId: 'm' }
             },
             reply: async () => ({ messageId: 'r' }),
@@ -66,7 +68,8 @@ describe('the deployed handler', () => {
         await createWorker(example).email!(message, { ANTHROPIC_API_KEY: 'sk-ant-test' } as unknown as Env, ctx)
 
         expect(fetched).toHaveBeenCalledTimes(1)
-        expect(forwards).toEqual(['me@example.com inbox; by=llm'])
-        expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox by llm', sender_domain: 'github.com' }))
+        expect(forwards).toEqual(['me@example.com inbox; by=llm; model=claude-opus-5-5'])
+        expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+        expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox by llm', sender_domain: 'github.com', triage_id: id }))
     })
 })
