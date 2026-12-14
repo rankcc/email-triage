@@ -427,6 +427,16 @@ describe('when a forward fails', () => {
     })
 })
 
+it('shows the model the To and Cc of forwarded mail next to where it was delivered, and keeps {to} the envelope', async () => {
+    const { message } = incoming()
+    message.to = 'triage@worker.example'
+    message.raw = stream(mime({ ...DEFAULT_MAIL, to: 'GitHub alias <github@alias.example>', headers: { Cc: 'other@example.org' } }))
+    const net = network(OTP)
+    await triage(message, ENV, config(TOML.replace('{code} {sender_domain}', '{code} {to}')), deps(net.fetch).deps)
+    expect(net.prompts[0]).toContain('To: GitHub alias <github@alias.example>\nCc: other@example.org\nDelivered to: triage@worker.example\n')
+    expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 triage@worker.example' })
+})
+
 describe('when the mail is not delivered', () => {
     const ALERTING = TOML.replace('default_tag = "important"', 'default_tag = "important"\nerror_actions = ["alert"]') + `
 [actions.alert]

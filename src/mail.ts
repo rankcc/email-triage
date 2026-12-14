@@ -15,6 +15,9 @@ export interface Mail {
     to: string
     from: string
     fromName: string
+    // As the sender wrote them. Forwarded mail has the alias it was sent to here, not in to
+    toHeader: Recipient[]
+    ccHeader: Recipient[]
     subject: string
     date: string
     // The header fields a bulk sender adds, as sent, for those the mail has
@@ -24,6 +27,12 @@ export interface Mail {
     // As sent, apart from its style elements
     html: string
     attachments: Attachment[]
+}
+
+export interface Recipient {
+    address: string
+    // Empty when the header gives none
+    name: string
 }
 
 const BULK_HEADERS = ['List-Unsubscribe', 'List-Id', 'Precedence']
@@ -39,6 +48,8 @@ export async function readMail(raw: ReadableStream<Uint8Array> | Uint8Array | st
         to: envelope.to,
         from: from.address,
         fromName: from.name,
+        toHeader: recipients(email.to),
+        ccHeader: recipients(email.cc),
         subject: email.subject ?? '',
         date: email.date ?? '',
         bulkHeaders: BULK_HEADERS.flatMap((name) => {
@@ -109,6 +120,10 @@ export function readHeaderMetadata(headers: Headers): Pick<Mail, 'from' | 'subje
         from: addressParser(headers.get('from') ?? '', { flatten: true })[0]?.address ?? '',
         subject: decodeWords(headers.get('subject') ?? ''),
     }
+}
+
+function recipients(addresses: Address[] | undefined): Recipient[] {
+    return (addresses ?? []).flatMap((address) => (address.group === undefined ? [address] : address.group)).map(({ address, name }) => ({ address, name }))
 }
 
 function mailbox(address: Address | undefined): { address: string; name: string } {

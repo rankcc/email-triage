@@ -27,7 +27,10 @@ and OpenAI are supported, each through its official SDK with structured JSON out
    depend on a sender being who it claims to be.
 2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
-   random nonce, including the envelope sender and recipient addresses. The answer must match a JSON schema.
+   random nonce, including the envelope sender and recipient addresses and every mailbox in the `To` and
+   `Cc` header fields. Mail that another mailbox forwards on reaches the Worker at the forward's target, so
+   the alias it was sent to is usually in those fields; the model is told so, and that the sender wrote
+   them, so they are a hint and not proof. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
@@ -105,8 +108,9 @@ yet can stay in the file.
 | `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
 The prompt also holds each header field value to one line of 512 UTF-16 units (separately for a
-sender's display name and address) and lists up to 16 attachments, with a count of any left out. A file
-name, an attachment's type and the value of a bulk-mail header field are cut to 128 units each.
+sender's display name and address) and lists up to 16 attachments, and up to 16 mailboxes each from
+`To` and `Cc`, with a count of any left out. A file name, an attachment's type, the value of a bulk-mail
+header field, and each display name and address in `To` and `Cc` are cut to 128 units each.
 
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
@@ -135,7 +139,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   webhook runs. It is allowed only in `url` and `headers`, so secrets stay out of bodies.
 - Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
   `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
-  message was delivered to) and the params of the tag. The header values are held to one line of
+  message was delivered to, the envelope recipient) and the params of the tag. The header values are held to one line of
   512 UTF-16 units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
 - A webhook in `error_actions` gets `{error}` (`forward_failed`, `action_failed` or `unforwardable`)

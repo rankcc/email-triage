@@ -51,6 +51,8 @@ export const MAIL: Mail = {
     to: 'me@example.net',
     from: 'noreply@github.com',
     fromName: 'GitHub',
+    toHeader: [{ address: 'me@example.net', name: '' }],
+    ccHeader: [],
     subject: 'Your sign-in code',
     date: '2026-12-02T10:00:00.000Z',
     bulkHeaders: [],

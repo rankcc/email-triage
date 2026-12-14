@@ -12,6 +12,8 @@ describe('readMail', () => {
             to: 'me@example.net',
             from: 'noreply@github.com',
             fromName: 'GitHub',
+            toHeader: [{ address: 'me@example.net', name: '' }],
+            ccHeader: [],
             subject: 'Your sign-in code',
             date: '2026-12-02T10:00:00.000Z',
             bulkHeaders: [],
@@ -126,9 +128,17 @@ describe('readMail', () => {
         expect(mail.text).not.toContain('second level')
     })
 
-    it('copes with a mail that has no From, Subject or body', async () => {
+    it('copes with a mail that has no From, To, Subject or body', async () => {
         const mail = await readMail(stream('Message-ID: <x@example.com>\r\n\r\n'), ENVELOPE)
-        expect(mail).toMatchObject({ from: '', fromName: '', subject: '', text: '', html: '', date: '' })
+        expect(mail).toMatchObject({ from: '', fromName: '', toHeader: [], ccHeader: [], subject: '', text: '', html: '', date: '' })
+    })
+
+    it('lists every mailbox in To and Cc, group members included, apart from the envelope', async () => {
+        const headers = { Cc: 'Team: a@example.org, B <b@example.org>;, c@example.org' }
+        const mail = await readMail(stream(mime({ ...DEFAULT_MAIL, to: 'Shop <shop@alias.example>, me@example.net', headers })), { from: 'x@gmail.example', to: 'triage@worker.example' })
+        expect(mail.to).toBe('triage@worker.example')
+        expect(mail.toHeader).toEqual([{ address: 'shop@alias.example', name: 'Shop' }, { address: 'me@example.net', name: '' }])
+        expect(mail.ccHeader).toEqual([{ address: 'a@example.org', name: '' }, { address: 'b@example.org', name: 'B' }, { address: 'c@example.org', name: '' }])
     })
 })
 
