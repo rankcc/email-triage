@@ -42,9 +42,6 @@ description = "Everything else"
 actions = ["main"]
 `
 
-// The same config with the person's aliases on one domain, as for mail forwarded on from another mailbox
-export const ALIASED = TOML.replace('default_tag = "important"', 'alias_domains = ["alias.example"]\ndefault_tag = "important"')
-
 export function config(source = TOML): Config {
     return parseConfig(source)
 }
@@ -52,9 +49,10 @@ export function config(source = TOML): Config {
 export const MAIL: Mail = {
     envelopeFrom: 'bounces+123@em.github.com',
     to: 'me@example.net',
-    toSource: 'envelope',
     from: 'noreply@github.com',
     fromName: 'GitHub',
+    toHeader: [{ address: 'me@example.net', name: '' }],
+    ccHeader: [],
     subject: 'Your sign-in code',
     date: '2026-12-02T10:00:00.000Z',
     bulkHeaders: [],

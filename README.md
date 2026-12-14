@@ -27,8 +27,10 @@ and OpenAI are supported, each through its official SDK with structured JSON out
    depend on a sender being who it claims to be.
 2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
-   random nonce, including the envelope sender and the alias it was sent to (see
-   [Aliases behind another mailbox](#aliases-behind-another-mailbox)). The answer must match a JSON schema.
+   random nonce, including the envelope sender and recipient addresses and every mailbox in the `To` and
+   `Cc` header fields. Mail that another mailbox forwards on reaches the Worker at the forward's target, so
+   the alias it was sent to is usually in those fields; the model is told so, and that the sender wrote
+   them, so they help sort the message but do not show who sent it. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
@@ -90,7 +92,6 @@ actions = ["inbox"]
 |---|---|---|
 | `default_tag` | yes | The tag for every message the model fails to decide. The model is not told which tag this is; say so in `prompt` if it should know |
 | `error_actions` | no | Action names to run when a message was not delivered: a forward failed, or Cloudflare will not forward it. Webhooks only |
-| `alias_domains` | no | The domains your aliases are on, such as `["alias.example"]`, for mail that reaches the Worker forwarded on from another mailbox. Each is matched exactly and ignoring case, so a subdomain is listed on its own. See [Aliases behind another mailbox](#aliases-behind-another-mailbox) |
 
 To try the tags out first, list only your inbox in every tag's `actions`. Mail then arrives as before,
 labelled in `X-Triage`. Add the other actions once the labels look right; an action no tag lists
@@ -107,8 +108,9 @@ yet can stay in the file.
 | `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
 The prompt also holds each header field value to one line of 512 UTF-16 units (separately for a
-sender's display name and address) and lists up to 16 attachments, with a count of any left out. A file
-name, an attachment's type and the value of a bulk-mail header field are cut to 128 units each.
+sender's display name and address) and lists up to 16 attachments, and up to 16 mailboxes each from
+`To` and `Cc`, with a count of any left out. A file name, an attachment's type, the value of a bulk-mail
+header field, and each display name and address in `To` and `Cc` are cut to 128 units each.
 
 - Anthropic requests turn on server-side fallbacks (`fallbacks: "default"`): a request a model declines
   for safety reasons is retried on another model. A model without a fallback just runs alone.
@@ -136,8 +138,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 - `${VAR}` is replaced with the Worker variable or secret `VAR`, a string or a number, when the
   webhook runs. It is allowed only in `url` and `headers`, so secrets stay out of bodies.
 - Placeholders are allowed only in `body`, so message text stays out of URLs and headers. They are
-  `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the alias the
-  message was sent to, as shown to the model) and the params of the tag. The header values are held to one line of
+  `{tag}`, `{from}` (the From address), `{sender_domain}`, `{subject}`, `{to}` (the address the
+  message was delivered to, the envelope recipient) and the params of the tag. The header values are held to one line of
   512 UTF-16 units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
 - A webhook in `error_actions` gets `{error}` (`forward_failed`, `action_failed` or `unforwardable`)
@@ -154,26 +156,6 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 | `description` | yes | What belongs here. It is all the model knows about the tag |
 | `params` | no | Fields to extract: each name, matching `^[a-z][a-z0-9_]{0,31}$`, with a description of what to return and in which format. A value is kept as one line of up to 2000 characters. Built-in placeholder names are reserved |
 | `actions` | yes | Action names; `[]` is allowed. Forwards run first, in this order; then the webhooks run together. Without a forward the message is dropped |
-
-### Aliases behind another mailbox
-
-Without `alias_domains`, the alias is the envelope recipient, the address Email Routing delivered the
-message to. That is right when the catch-all sends mail straight to the Worker. When another mailbox
-collects the aliases first and forwards mail on to the Worker, the envelope recipient is the Worker's
-own address and no longer tells the aliases apart, but the message's `To` and `Cc` header fields still
-name the alias it was sent to.
-
-With `alias_domains` set, an envelope recipient on one of those domains is still the alias: Email
-Routing delivered the message there, and the sender cannot choose it. Otherwise the Worker takes the
-first address on one of those domains, looking through `To` and then `Cc`, group members included. The
-model sees the alias as `Delivered to`, marked with where it came from, and `{to}` holds it. A message
-with neither, as when the alias was in `Bcc`, keeps the envelope recipient, and the model is told the
-alias is unknown, so it sorts the message by its content.
-Mail too large to parse, and mail Cloudflare will not forward, are read the same way from their headers.
-
-The sender writes these header fields, so the alias only helps sort the message. It proves nothing
-about who sent it and changes no other check: the system prompt says so, and a tag that matters, such as
-one for sign-in codes, should still be judged on the sender and the content.
 
 ### Checked at startup
 

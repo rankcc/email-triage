@@ -93,8 +93,8 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     if (message.canBeForwarded === false) {
         // First, so that it stands even if the Worker is stopped while an error action hangs
         message.setReject('This message cannot be delivered')
-        const { from, subject, to } = readHeaderMetadata(message.headers, message.to, config.aliasDomains)
-        const values = headerValues(from, subject, to)
+        const { from, subject } = readHeaderMetadata(message.headers)
+        const values = headerValues(from, subject, message.to)
         const reported = await reportError('unforwardable', values)
         deps.log('error', { message: 'unforwardable', error: 'unforwardable', sender_domain: values.sender_domain, ...reported, ms: deps.now() - started })
         return
@@ -108,7 +108,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         diagnostic = { fallback: 'message_too_large' }
     } else {
         try {
-            mail = await readMail(message.raw, message, config.aliasDomains)
+            mail = await readMail(message.raw, message)
             const prompt = buildPrompt(config, mail, deps.nonce())
             const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
             verdict = readVerdict(answer, config)
@@ -124,10 +124,10 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
-    const { from, subject, to } = mail ?? readHeaderMetadata(message.headers, message.to, config.aliasDomains)
+    const { from, subject } = mail ?? readHeaderMetadata(message.headers)
     const values: Record<string, string> = {
         tag: tag.name,
-        ...headerValues(from, subject, to),
+        ...headerValues(from, subject, message.to),
         ...verdict?.params,
     }
 

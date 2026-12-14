@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TIMEOUT_MS } from '../src/llm'
 import { type LogEntry, type LogLevel, triage } from '../src/triage'
-import { ALIASED, config, TOML } from './fixtures'
+import { config, TOML } from './fixtures'
 import { DEFAULT_MAIL, mime, stream } from './mime'
 
 const ENV = { ANTHROPIC_API_KEY: 'sk-ant-test', NOTIFY_TOKEN: 'nr_secret' }
@@ -428,40 +428,14 @@ describe('when a forward fails', () => {
 })
 
 // Mail the person's backup mailbox forwards on arrives addressed to the Worker's own route
-describe('with alias domains', () => {
-    const WITH_TO = TOML.replace('{code} {sender_domain}', '{code} {to}')
-
-    it('gives the model and the webhooks the alias from the To header, not the envelope recipient', async () => {
-        const { message } = incoming()
-        message.to = 'triage@worker.example'
-        message.raw = stream(mime({ ...DEFAULT_MAIL, to: 'GitHub alias <github@alias.example>' }))
-        const net = network(OTP)
-        await triage(message, ENV, config(WITH_TO.replace('default_tag = "important"', 'alias_domains = ["alias.example"]\ndefault_tag = "important"')), deps(net.fetch).deps)
-        expect(net.prompts[0]).toContain('Delivered to: github@alias.example (the alias, from the To header)\n')
-        expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 github@alias.example' })
-    })
-
-    it('falls back to the envelope recipient and tells the model the alias is unknown', async () => {
-        const { message } = incoming()
-        message.to = 'triage@worker.example'
-        message.raw = stream(mime({ ...DEFAULT_MAIL, to: 'someone@example.org' }))
-        const net = network(OTP)
-        await triage(message, ENV, config(ALIASED.replace('{code} {sender_domain}', '{code} {to}')), deps(net.fetch).deps)
-        expect(net.prompts[0]).toContain('Delivered to: triage@worker.example (alias unknown: no To or Cc address is on an alias domain)\n')
-        expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 triage@worker.example' })
-    })
-
-    it('reads the alias from the headers of mail too large to parse', async () => {
-        const { message } = incoming()
-        message.rawSize = 20 * 1024 * 1024 + 1
-        message.to = 'triage@worker.example'
-        message.headers = new Headers({ From: 'me@example.org', To: 'bills@alias.example', Subject: 'Invoice' })
-        const cfg = config(ALIASED.replace('{code} {sender_domain}', '{from} {to}').replace('actions = ["main"]', 'actions = ["main", "sms"]'))
-        const net = network(OTP)
-        await triage(message, ENV, cfg, deps(net.fetch).deps)
-        expect(net.prompts).toHaveLength(0)
-        expect(net.webhooks[0]?.body).toMatchObject({ title: 'me@example.org bills@alias.example' })
-    })
+it('shows the model the To and Cc of forwarded mail next to where it was delivered, and keeps {to} the envelope', async () => {
+    const { message } = incoming()
+    message.to = 'triage@worker.example'
+    message.raw = stream(mime({ ...DEFAULT_MAIL, to: 'GitHub alias <github@alias.example>', headers: { Cc: 'other@example.org' } }))
+    const net = network(OTP)
+    await triage(message, ENV, config(TOML.replace('{code} {sender_domain}', '{code} {to}')), deps(net.fetch).deps)
+    expect(net.prompts[0]).toContain('To: GitHub alias <github@alias.example>\nCc: other@example.org\nDelivered to: triage@worker.example\n')
+    expect(net.webhooks[0]?.body).toMatchObject({ title: '482913 triage@worker.example' })
 })
 
 describe('when the mail is not delivered', () => {
@@ -503,16 +477,6 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         expect(logs).toEqual([['error', {
             message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', webhooks: [{ name: 'alert', status: 'sent' }], ms: 250,
         }]])
-    })
-
-    it('reports the alias from the headers when alias domains are configured', async () => {
-        const { message } = incoming()
-        message.canBeForwarded = false
-        message.to = 'triage@worker.example'
-        message.headers = new Headers({ From: 'hello@example.org', To: 'news@alias.example', Subject: 'Hi' })
-        const net = network(OTP)
-        await triage(message, ENV, config(ALERTING.replace('default_tag = "important"', 'alias_domains = ["alias.example"]\ndefault_tag = "important"')), deps(net.fetch).deps)
-        expect(net.webhooks).toEqual([{ url: ALERT.url, body: { title: 'unforwardable', text: 'hello@example.org example.org Hi news@alias.example' } }])
     })
 
     it('rejects and logs the same without error actions', async () => {
