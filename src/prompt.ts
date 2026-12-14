@@ -39,7 +39,7 @@ function system(config: Config): string {
         'either can be incomplete.\n\n' +
         '"Delivered to" is the address the email reached you at. Email forwarded on from another mailbox ' +
         'reaches you at that forward\'s target, so the address the person was sent the email at is usually ' +
-        'among To and Cc. The sender wrote those, so they tell you how to sort the email, not who sent it.\n\n' +
+        'among To and Cc. The sender wrote those fields, so take them as a hint, not as proof.\n\n' +
         `Tags:\n${tags}\n` +
         own +
         'Answer with JSON:\n' +

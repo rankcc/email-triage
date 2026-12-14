@@ -25,7 +25,7 @@ describe('buildPrompt', () => {
         // Forwarded mail reaches the Worker at the forward's target, so the alias is in the headers
         it('tells the model where the alias may be, and that the sender wrote those fields', () => {
             expect(system).toContain('the address the person was sent the email at is usually among To and Cc')
-            expect(system).toContain('they tell you how to sort the email, not who sent it')
+            expect(system).toContain('The sender wrote those fields, so take them as a hint, not as proof.')
         })
 
         // Which tag takes the leftovers, and anything else about the person, is the deployment's to say

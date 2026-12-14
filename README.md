@@ -30,7 +30,7 @@ and OpenAI are supported, each through its official SDK with structured JSON out
    random nonce, including the envelope sender and recipient addresses and every mailbox in the `To` and
    `Cc` header fields. Mail that another mailbox forwards on reaches the Worker at the forward's target, so
    the alias it was sent to is usually in those fields; the model is told so, and that the sender wrote
-   them, so they help sort the message but do not show who sent it. The answer must match a JSON schema.
+   them, so they are a hint and not proof. The answer must match a JSON schema.
 3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
 4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
