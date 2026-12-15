@@ -87,9 +87,9 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
 
     // The error actions run before a failure is thrown. One that fails is only reported,
     // so it cannot take the place of the error it was reporting.
-    const reportError = async (error: ErrorCode, values: Record<string, string>): Promise<{ webhooks?: WebhookResult[] }> => {
+    const reportError = async (error: ErrorCode, values: Record<string, string>, detail = ''): Promise<{ webhooks?: WebhookResult[] }> => {
         if (config.errorActions.length === 0) return {}
-        const context = { values: { ...values, error }, env, fetch: deps.fetch }
+        const context = { values: { ...values, error, detail }, env, fetch: deps.fetch }
         return { webhooks: await Promise.all(config.errorActions.map((action) => postWebhook(action, context))) }
     }
 
@@ -160,7 +160,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         if (caught instanceof ForwardError) {
             const cause = caught.cause instanceof Error ? caught.cause.message : String(caught.cause)
             const detail = cause.replaceAll(/\s+/g, ' ').slice(0, MAX_DETAIL)
-            const reported = await reportError('forward_failed', values)
+            const reported = await reportError('forward_failed', values, detail)
             deps.log('error', { ...entry(), error: 'forward_failed', detail, forwarded: caught.forwarded, failed_to: caught.failedTo, ...reported })
         } else {
             deps.log('error', { ...entry(), error: 'action_failed', ...(await reportError('action_failed', values)) })

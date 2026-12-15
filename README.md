@@ -144,6 +144,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   512 UTF-16 units, as in the prompt. They are filled inside JSON strings, so message text cannot change the
   body's structure.
 - A webhook in `error_actions` gets `{error}` (`forward_failed`, `action_failed` or `unforwardable`)
+  and `{detail}` (Cloudflare's reason for a failed forward, as in the log; empty for the other errors)
   with `{from}`, `{sender_domain}`, `{subject}` and `{to}`. It has no `{tag}` or params, since the
   message may never have been classified.
 - A webhook whose body needs a param the model left empty is skipped.

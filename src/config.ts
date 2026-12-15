@@ -49,8 +49,8 @@ export class ConfigError extends Error {}
 
 // Placeholders filled from the mail itself, next to the params the model extracts
 export const BUILT_INS = ['tag', 'from', 'sender_domain', 'subject', 'to'] as const
-// An error can come before any tag is chosen, so error actions get the headers and the error code
-const ERROR_PLACEHOLDERS: readonly string[] = ['error', 'from', 'sender_domain', 'subject', 'to']
+// An error can come before any tag is chosen, so error actions get the headers and the error
+const ERROR_PLACEHOLDERS: readonly string[] = ['error', 'detail', 'from', 'sender_domain', 'subject', 'to']
 
 // Tag names go into the X-Triage header and the model's enum, so they stay short and plain
 const NAME = /^[a-z][a-z0-9_-]{0,31}$/
