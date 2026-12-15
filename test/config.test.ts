@@ -226,7 +226,7 @@ describe('parseConfig', () => {
     })
 
     describe('error_actions', () => {
-        const alert = '\n[actions.alert]\ntype = "webhook"\nurl = "https://hooks.example.com/alert"\nbody = { title = "{error} {sender_domain}", text = "{from} {subject} {to}" }\n'
+        const alert = '\n[actions.alert]\ntype = "webhook"\nurl = "https://hooks.example.com/alert"\nbody = { title = "{error} {sender_domain}", text = "{from} {subject} {to} {detail}" }\n'
         const withAlert = (list = '["alert"]', actions = alert) => edit('default_tag = "important"', `default_tag = "important"\nerror_actions = ${list}`) + actions
 
         it('are optional, and resolve to the webhooks they name', () => {
@@ -250,9 +250,9 @@ describe('parseConfig', () => {
             expect(failure(withAlert('["alert"]', alert.replace('{error}', `{${name}}`)))).toBe(`actions.alert.body.title: {${name}} is not available to error_actions`)
         })
 
-        it('keep {error} to themselves', () => {
-            const source = edit('{code} {sender_domain}', '{code} {error}')
-            expect(failure(source)).toBe('actions.sms.body.title: {error} is not a built-in placeholder or a param of tag "otp"')
+        it.each(['error', 'detail'])('keep {%s} to themselves', (name) => {
+            const source = edit('{code} {sender_domain}', `{code} {${name}}`)
+            expect(failure(source)).toBe(`actions.sms.body.title: {${name}} is not a built-in placeholder or a param of tag "otp"`)
         })
     })
 

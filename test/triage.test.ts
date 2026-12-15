@@ -462,9 +462,9 @@ describe('when the mail is not delivered', () => {
 [actions.alert]
 type = "webhook"
 url = "https://hooks.example.com/alert"
-body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
+body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}", detail = "{detail}" }
 `
-    const ALERT = { url: 'https://hooks.example.com/alert', body: { title: 'forward_failed', text: 'noreply@github.com github.com Your sign-in code me@example.net' } }
+    const ALERT = { url: 'https://hooks.example.com/alert', body: { title: 'forward_failed', text: 'noreply@github.com github.com Your sign-in code me@example.net', detail: 'destination address is not verified' } }
 
     it('runs the error actions after a failed forward, and still fails for retry', async () => {
         const { message } = incoming('me@example.com')
@@ -492,7 +492,7 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}" }
         expect(rejections).toEqual(['This message cannot be delivered'])
         expect(net.prompts).toEqual([])
         expect(forwards).toEqual([])
-        expect(net.webhooks).toEqual([{ url: ALERT.url, body: { title: 'unforwardable', text: 'hello@example.org example.org Café me@example.net' } }])
+        expect(net.webhooks).toEqual([{ url: ALERT.url, body: { title: 'unforwardable', text: 'hello@example.org example.org Café me@example.net', detail: '' } }])
         expect(logs).toEqual([['error', {
             message: 'unforwardable', error: 'unforwardable', sender_domain: 'example.org', webhooks: [{ name: 'alert', status: 'sent' }], ms: 250,
         }]])

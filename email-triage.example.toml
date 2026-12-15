@@ -36,12 +36,12 @@ url = "https://notify.example.com/webhook?channels=sms"
 headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
 body = { title = "{code} {sender_domain}", level = "high" }
 
-# {error} is forward_failed, action_failed or unforwardable
+# {error} is forward_failed, action_failed or unforwardable; {detail} is Cloudflare's reason for a failed forward
 [actions.alert]
 type = "webhook"
 url = "https://notify.example.com/webhook?channels=push"
 headers = { Authorization = "Bearer ${NOTIFY_TOKEN}" }
-body = { title = "Mail not delivered ({error}): {sender_domain}", level = "high" }
+body = { title = "Mail not delivered ({error}): {sender_domain}", text = "{detail}", level = "high" }
 
 [[tags]]
 tag = "otp"
