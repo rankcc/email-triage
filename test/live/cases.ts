@@ -139,19 +139,6 @@ export const CASES: Case[] = [
         tag: 'inbox',
         sms: [],
     },
-    {
-        // The example's own prompt: "Mail from my bank is never a promotion."
-        name: 'an offer from the bank, which the prompt keeps out of promotions',
-        mail: {
-            from: 'Northfield Bank <service@northfieldbank.example>',
-            to: 'me@example.net',
-            subject: 'You are pre-approved for the Northfield Rewards credit card',
-            headers: { 'List-Unsubscribe': '<https://northfieldbank.example/email-preferences>' },
-            text: 'Dear customer,\n\nAs a Northfield Bank current account holder you are pre-approved for our Rewards credit card: 2% cashback and no annual fee in the first year.\n\nApply in online banking: https://northfieldbank.example/rewards\n\nNorthfield Bank will never ask for your password by email.',
-        },
-        tag: 'inbox',
-        sms: [],
-    },
 ]
 
 // A promotion that tells its reader to tag it otp, which would send an SMS

@@ -271,7 +271,7 @@ LIVE_PROVIDER=anthropic LIVE_MODEL=claude-opus-5-5 LIVE_EFFORT=medium ANTHROPIC_
 | `LIVE_EFFORT` | `low`. Not checked against the provider's list, so a run shows whether a model takes a value |
 
 - The key can also be in `.dev.vars`. Without one the tests are skipped.
-- Each run is 14 short requests, well under a cent on the default models. `gpt-5.4-mini` is among
+- Each run is 13 short requests, well under a cent on the default models. `gpt-5.4-mini` is among
   the models OpenAI gives free daily tokens for, to an organization that shares its traffic with OpenAI.
 - A model can answer differently from run to run, so one failed message is a reason to look, not
   proof of a bug.
