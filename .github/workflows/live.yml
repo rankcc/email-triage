@@ -1,0 +1,72 @@
+name: Live
+
+# The tests that ask a real model. A model can answer differently each time, so this is kept
+# apart from Test and is not meant as a required check. It never runs for a pull request,
+# whose code could read the key.
+on:
+  push:
+    branches: [ main ]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Provider
+        type: choice
+        options: [ anthropic, openai ]
+        default: anthropic
+      model:
+        description: Model ID. Empty for the provider's default in test/live/triage.test.ts
+        type: string
+      effort:
+        description: Effort. Empty for low
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: live
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      HAS_KEY: ${{ inputs.provider == 'openai' && secrets.OPENAI_API_KEY != '' || inputs.provider != 'openai' && secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      # A fork has no key, and its pushes should not fail for that. A run someone started should.
+      - name: Check for the key
+        if: env.HAS_KEY != 'true'
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::error::The provider's API key is not among the repository's secrets"
+            exit 1
+          fi
+          echo "::warning::The provider's API key is not among the repository's secrets, so the live tests did not run"
+
+      - name: Checkout code
+        if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        if: env.HAS_KEY == 'true'
+        run: npm ci
+
+      - name: Test against the model
+        if: env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LIVE_PROVIDER: ${{ inputs.provider }}
+          LIVE_MODEL: ${{ inputs.model }}
+          LIVE_EFFORT: ${{ inputs.effort }}
+        run: npm run test:live
