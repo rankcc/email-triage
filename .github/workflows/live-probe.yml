@@ -9,15 +9,16 @@ permissions:
 
 jobs:
   probe:
-    name: ${{ matrix.model }} ${{ matrix.effort }}
+    name: ${{ matrix.model }} ${{ matrix.effort }} ${{ matrix.attempt }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { provider: openai, model: gpt-5.4-mini, effort: none }
-          - { provider: openai, model: gpt-5.4-nano, effort: low }
+        provider: [ openai ]
+        model: [ gpt-5.4-mini ]
+        effort: [ medium ]
+        attempt: [ 1, 2, 3, 4 ]
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
