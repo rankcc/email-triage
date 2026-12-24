@@ -60,9 +60,9 @@ Start from [`email-triage.example.toml`](email-triage.example.toml).
 default_tag = "inbox"
 
 [llm]
-provider = "anthropic"
-model = "claude-opus-5-5"
-effort = "low"
+provider = "openai"
+model = "gpt-6-luna"
+effort = "none"
 prompt = 'If no tag clearly fits, choose "inbox".'
 
 [actions.inbox]
@@ -103,8 +103,8 @@ yet can stay in the file.
 | Key | Required | Meaning |
 |---|---|---|
 | `provider` | yes | `anthropic` (key in the `ANTHROPIC_API_KEY` secret) or `openai` (`OPENAI_API_KEY`) |
-| `model` | yes | The model ID, e.g. `claude-opus-5-5` |
-| `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
+| `model` | yes | The model ID, e.g. `gpt-6-luna` or `claude-haiku-5-5` |
+| `effort` | no | Anthropic: `low`, `medium`, `high`, `xhigh`, `max`. OpenAI: also `none`, `minimal`. A model may take only some of them: `gpt-6-luna` rejects `minimal`, and its mail would all get the default tag. Left out, the model's default applies; OpenAI then gets no reasoning settings, which models without reasoning need |
 | `prompt` | no | Your own instructions to the model, placed after the tag list as written: which tag takes mail that fits none, which senders always matter. A `"""` string can span lines |
 | `max_body_chars` | no | How much of the body the model sees, default 20000. The plain text comes first and the HTML markup gets what is left of the limit. A cut part is marked as cut |
 
@@ -189,7 +189,7 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 One line per message, with metadata only: subjects, bodies and the model's reasons are not logged.
 
 ```json
-{"message":"otp by llm","tag":"otp","by":"llm","model":"claude-opus-5-5","triage_id":"0193c8a1-7b2e-7c4d-9a5f-3e6b1d2c4f80","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
+{"message":"otp by llm","tag":"otp","by":"llm","model":"gpt-6-luna","triage_id":"0193c8a1-7b2e-7c4d-9a5f-3e6b1d2c4f80","sender_domain":"github.com","forwarded":["me@example.com"],"webhooks":[{"name":"sms","status":"sent"}],"ms":2140}
 ```
 
 | Field | Value |
@@ -222,7 +222,7 @@ that was not sent, and info otherwise. `observability` is on in `wrangler.jsonc`
    ```bash
    npm ci
    npx wrangler deploy
-   npx wrangler secret put ANTHROPIC_API_KEY
+   npx wrangler secret put OPENAI_API_KEY
    npx wrangler secret put NOTIFY_TOKEN
    ```
 
