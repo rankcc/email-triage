@@ -266,7 +266,7 @@ LIVE_PROVIDER=anthropic LIVE_MODEL=claude-opus-5-5 LIVE_EFFORT=medium ANTHROPIC_
 
 | Variable | Default |
 |---|---|
-| `LIVE_PROVIDER` | `openai` |
+| `LIVE_PROVIDER` | `openai`, or `anthropic` when only its key is set |
 | `LIVE_MODEL` | `gpt-5.4-mini` for OpenAI, `claude-haiku-5-5` for Anthropic |
 | `LIVE_EFFORT` | `low`. Not checked against the provider's list, so a run shows whether a model takes a value |
 
@@ -276,9 +276,9 @@ LIVE_PROVIDER=anthropic LIVE_MODEL=claude-opus-5-5 LIVE_EFFORT=medium ANTHROPIC_
 - A model can answer differently from run to run, so one failed message is a reason to look, not
   proof of a bug.
 - The `Live` workflow runs them on a push to `main`, weekly, and by hand with a provider, model and
-  effort of your choice. It needs `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY` for Anthropic, among the
-  repository's Actions secrets; without the secret, only a run started by hand fails. It does not run
-  for pull requests.
+  effort of your choice. It needs `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` among the repository's
+  Actions secrets; a run started by hand needs the key of the provider it names. Without the secret,
+  only a run started by hand fails. It does not run for pull requests.
 
 ## Security
 

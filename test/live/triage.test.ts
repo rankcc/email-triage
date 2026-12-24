@@ -18,7 +18,8 @@ const PROVIDERS = {
     openai: { key: 'OPENAI_API_KEY', model: 'gpt-5.4-mini' },
 } as const
 
-const provider = settings.LIVE_PROVIDER ?? 'openai'
+// Left unset, the provider is the one whose key is here, so a repository with only one key is tested too
+const provider = settings.LIVE_PROVIDER ?? (!settings.OPENAI_API_KEY && settings.ANTHROPIC_API_KEY ? 'anthropic' : 'openai')
 if (provider !== 'anthropic' && provider !== 'openai') throw new Error('LIVE_PROVIDER must be "anthropic" or "openai"')
 const model = settings.LIVE_MODEL ?? PROVIDERS[provider].model
 const effort = settings.LIVE_EFFORT ?? 'low'

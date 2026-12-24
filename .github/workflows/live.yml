@@ -32,7 +32,8 @@ jobs:
     timeout-minutes: 15
     env:
       WRANGLER_SEND_METRICS: 'false'
-      HAS_KEY: ${{ inputs.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY != '' || inputs.provider != 'anthropic' && secrets.OPENAI_API_KEY != '' }}
+      # A push or scheduled run names no provider, and the tests then take the one that has a key
+      HAS_KEY: ${{ inputs.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY != '' || inputs.provider == 'openai' && secrets.OPENAI_API_KEY != '' || !inputs.provider && (secrets.OPENAI_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '') }}
     steps:
       # A fork has no key, and its pushes should not fail for that. A run someone started should.
       - name: Check for the key
