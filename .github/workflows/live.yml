@@ -13,8 +13,8 @@ on:
       provider:
         description: Provider
         type: choice
-        options: [ anthropic, openai ]
-        default: anthropic
+        options: [ openai, anthropic ]
+        default: openai
       model:
         description: Model ID. Empty for the provider's default in test/live/triage.test.ts
         type: string
@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 15
     env:
       WRANGLER_SEND_METRICS: 'false'
-      HAS_KEY: ${{ inputs.provider == 'openai' && secrets.OPENAI_API_KEY != '' || inputs.provider != 'openai' && secrets.ANTHROPIC_API_KEY != '' }}
+      HAS_KEY: ${{ inputs.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY != '' || inputs.provider != 'anthropic' && secrets.OPENAI_API_KEY != '' }}
     steps:
       # A fork has no key, and its pushes should not fail for that. A run someone started should.
       - name: Check for the key

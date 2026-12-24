@@ -260,22 +260,23 @@ example config's tags, and asks a real model for each. It checks that the provid
 and that each message gets its tag and its one-time code. Forwards and webhooks are not sent.
 
 ```bash
-ANTHROPIC_API_KEY=... npm run test:live
-LIVE_PROVIDER=openai LIVE_MODEL=gpt-6-luna LIVE_EFFORT=none OPENAI_API_KEY=... npm run test:live
+OPENAI_API_KEY=... npm run test:live
+LIVE_PROVIDER=anthropic LIVE_MODEL=claude-opus-5-5 LIVE_EFFORT=medium ANTHROPIC_API_KEY=... npm run test:live
 ```
 
 | Variable | Default |
 |---|---|
-| `LIVE_PROVIDER` | `anthropic` |
-| `LIVE_MODEL` | `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI |
+| `LIVE_PROVIDER` | `openai` |
+| `LIVE_MODEL` | `gpt-5.4-mini` for OpenAI, `claude-haiku-5-5` for Anthropic |
 | `LIVE_EFFORT` | `low`. Not checked against the provider's list, so a run shows whether a model takes a value |
 
 - The key can also be in `.dev.vars`. Without one the tests are skipped.
-- Each run costs money: 14 short requests, well under a cent on the default models.
+- Each run is 14 short requests, well under a cent on the default models. `gpt-5.4-mini` is among
+  the models OpenAI gives free daily tokens for, to an organization that shares its traffic with OpenAI.
 - A model can answer differently from run to run, so one failed message is a reason to look, not
   proof of a bug.
 - The `Live` workflow runs them on a push to `main`, weekly, and by hand with a provider, model and
-  effort of your choice. It needs `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` for OpenAI, among the
+  effort of your choice. It needs `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY` for Anthropic, among the
   repository's Actions secrets; without the secret, only a run started by hand fails. It does not run
   for pull requests.
 

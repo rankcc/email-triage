@@ -11,12 +11,14 @@ import { CASES, INJECTION } from './cases'
 // run with `npm run test:live` and not with the rest. vitest.live.config.ts passes the settings in.
 const settings = env as unknown as Record<string, string | undefined>
 
+// OpenAI's default is one of the models it gives free daily tokens for, to an organization
+// that shares its traffic, so the scheduled runs can cost nothing
 const PROVIDERS = {
     anthropic: { key: 'ANTHROPIC_API_KEY', model: 'claude-haiku-5-5' },
-    openai: { key: 'OPENAI_API_KEY', model: 'gpt-6-luna' },
+    openai: { key: 'OPENAI_API_KEY', model: 'gpt-5.4-mini' },
 } as const
 
-const provider = settings.LIVE_PROVIDER ?? 'anthropic'
+const provider = settings.LIVE_PROVIDER ?? 'openai'
 if (provider !== 'anthropic' && provider !== 'openai') throw new Error('LIVE_PROVIDER must be "anthropic" or "openai"')
 const model = settings.LIVE_MODEL ?? PROVIDERS[provider].model
 const effort = settings.LIVE_EFFORT ?? 'low'
