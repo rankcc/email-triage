@@ -4,6 +4,8 @@ name: Live
 # apart from Test and is not meant as a required check. It never runs for a pull request,
 # whose code could read the key.
 on:
+  # Temporary, to try the workflow on its own pull request
+  pull_request:
   push:
     branches: [ main ]
   schedule:
