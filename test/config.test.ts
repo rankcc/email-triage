@@ -417,4 +417,56 @@ describe('parseConfig', () => {
             expect(failure(edit('level = "high"', 'level = 2026-12-02'))).toBe('actions.sms.body.level must be a string, number, boolean, array or table')
         })
     })
+
+    describe('rules', () => {
+        const rule = (body: string) => `${VALID}\n[[rules]]\n${body}\n`
+        const GITHUB = 'name = "github"\nfrom = "notifications@github.com"\ntag = "ad"'
+
+        it('has none unless the config lists some', () => {
+            expect(parseConfig(VALID).rules).toEqual([])
+        })
+
+        it('reads them in order, each resolved to its tag, with patterns in lower case', () => {
+            const { rules, tags } = parseConfig(`${rule(GITHUB)}\n[[rules]]\nname = "ci"\nfrom = "*@GitHub.com"\nsubject = "*Run FAILED*"\ntag = "important"\n`)
+            expect(rules).toEqual([
+                { name: 'github', from: 'notifications@github.com', tag: tags[1] },
+                { name: 'ci', from: '*@github.com', subject: '*run failed*', tag: tags[2] },
+            ])
+        })
+
+        it('takes a rule on the subject alone', () => {
+            expect(parseConfig(rule('name = "digest"\nsubject = "Weekly digest*"\ntag = "ad"')).rules[0]).toMatchObject({ name: 'digest', subject: 'weekly digest*' })
+        })
+
+        it.each([
+            ['a table in place of the list', `${VALID}\n[rules]\nname = "github"\n`, 'rules must be an array of [[rules]] entries'],
+            ['no name', rule('from = "a@example.com"\ntag = "ad"'), 'rules[0]: name is required'],
+            ['a name that is not plain', rule('name = "Git Hub"\nfrom = "a@example.com"\ntag = "ad"'), 'rules[0]: name must match /^[a-z][a-z0-9_-]{0,31}$/'],
+            ['a name used twice', `${rule(GITHUB)}\n[[rules]]\n${GITHUB}\n`, 'rules[1]: name "github" is used twice'],
+            ['an unknown key', rule(`${GITHUB}\nto = "me@example.com"`), 'rules[0] (github): unknown key "to"'],
+            ['no tag', rule('name = "github"\nfrom = "a@example.com"'), 'rules[0] (github): tag is required'],
+            ['a tag that does not exist', rule('name = "github"\nfrom = "a@example.com"\ntag = "spam"'), 'rules[0] (github): no tag "spam"'],
+            ['no condition', rule('name = "github"\ntag = "ad"'), 'rules[0] (github): from or subject is required'],
+            ['a sender that is not text', rule('name = "github"\nfrom = 1\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
+            ['a sender without @', rule('name = "github"\nfrom = "github.com"\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
+            ['a sender with a display name', rule('name = "github"\nfrom = "GitHub <notifications@github.com>"\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
+            ['an empty subject', rule('name = "github"\nsubject = ""\ntag = "ad"'), 'rules[0] (github): subject must be a pattern with text in it, such as "*invoice*"'],
+            ['a subject that is all wildcard', rule('name = "github"\nsubject = "**"\ntag = "ad"'), 'rules[0] (github): subject must be a pattern with text in it, such as "*invoice*"'],
+            ['a subject of two lines', rule('name = "github"\nsubject = "a\\nb"\ntag = "ad"'), 'rules[0] (github): subject must be one line'],
+        ])('rejects %s', (_, source, message) => {
+            expect(failure(source)).toBe(message)
+        })
+
+        // A rule reads the headers only, so it has nothing to fill a param with
+        it('rejects a tag whose webhook needs a param only the model can fill', () => {
+            expect(failure(rule('name = "codes"\nsubject = "*code*"\ntag = "otp"'))).toBe(
+                'rules[0] (codes): tag "otp" runs action "sms", whose {code} only the model can fill',
+            )
+        })
+
+        it('takes a tag whose webhook uses only what the headers give', () => {
+            const source = edit('{code} {sender_domain}', '{tag} {from} {subject}', edit('params = { code = "the verification code" }\n', ''))
+            expect(parseConfig(`${source}\n[[rules]]\nname = "codes"\nsubject = "*code*"\ntag = "otp"\n`).rules[0]!.tag.name).toBe('otp')
+        })
+    })
 })

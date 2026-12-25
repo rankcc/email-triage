@@ -555,3 +555,107 @@ body = { title = "{error}", text = "{from} {sender_domain} {subject} {to}", deta
         expect(net.webhooks.map((webhook) => webhook.url)).not.toContain(ALERT.url)
     })
 })
+
+describe('when a rule matches', () => {
+    const RULED = `${TOML}
+[[tags]]
+tag = "noise"
+description = "Notifications nobody reads"
+actions = []
+
+[[rules]]
+name = "ci"
+from = "notifications@github.com"
+subject = "*run failed*"
+tag = "noise"
+
+[[rules]]
+name = "github"
+from = "notifications@github.com"
+tag = "ad"
+`
+    const NOTIFICATION = { From: '"octo[bot]" <Notifications@GitHub.com>', Subject: 'Re: [acme/site] Fix the build (PR #7)' }
+
+    it("gives matching mail the rule's tag without reading it or asking the model", async () => {
+        const { message, forwards } = incoming()
+        message.headers = new Headers(NOTIFICATION)
+        const readRaw = vi.fn(() => { throw new Error('unexpected raw access') })
+        Object.defineProperty(message, 'raw', { get: readRaw })
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, config(RULED), d)
+
+        expect(readRaw).not.toHaveBeenCalled()
+        expect(net.prompts).toHaveLength(0)
+        expect(forwards).toEqual([{ to: 'ads@example.com', headers: { 'x-triage': 'ad; by=rule; rule=github', 'x-triage-id': ID } }])
+        expect(logs).toEqual([
+            ['info', { message: 'ad by rule', tag: 'ad', by: 'rule', rule: 'github', triage_id: ID, sender_domain: 'github.com', forwarded: ['ads@example.com'], webhooks: [], ms: 250 }],
+        ])
+    })
+
+    it('drops mail whose rule names a tag without a forward', async () => {
+        const { message, forwards, rejections } = incoming()
+        message.headers = new Headers({ ...NOTIFICATION, Subject: '[acme/site] Run failed: deploy - main (1a2b3c4)' })
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, config(RULED), d)
+
+        expect(net.prompts).toHaveLength(0)
+        expect(forwards).toEqual([])
+        expect(rejections).toEqual([])
+        expect(logs[0]).toEqual(['info', expect.objectContaining({ message: 'noise by rule', by: 'rule', rule: 'ci', forwarded: [] })])
+    })
+
+    it('asks the model about mail no rule matches', async () => {
+        const { message, forwards } = incoming()
+        message.headers = new Headers({ From: 'GitHub <noreply@github.com>', Subject: '[GitHub] Please verify your device' })
+        const net = network(OTP)
+        const { deps: d, logs } = deps(net.fetch)
+        await triage(message, ENV, config(RULED), d)
+
+        expect(net.prompts).toHaveLength(1)
+        expect(forwards[0]?.headers['x-triage']).toBe('otp; by=llm; model=claude-opus-5-5')
+        expect(logs[0]![1]).not.toHaveProperty('rule')
+    })
+
+    it('fills a webhook from the headers of mail a rule matched', async () => {
+        const webhooked = TOML.replace('{code} {sender_domain}', '{tag} {from} {subject}').replace('params = { code = "the verification code" }\n', '')
+        const cfg = config(`${webhooked}\n[[rules]]\nname = "github"\nfrom = "notifications@github.com"\ntag = "otp"\n`)
+        const { message } = incoming()
+        message.headers = new Headers(NOTIFICATION)
+        const net = network(OTP)
+        await triage(message, ENV, cfg, deps(net.fetch).deps)
+        expect(net.webhooks).toEqual([
+            { url: 'https://notify.example.com/webhook?channels=voice', body: { title: 'otp Notifications@GitHub.com Re: [acme/site] Fix the build (PR #7)', level: 'high' } },
+        ])
+    })
+
+    it('applies to mail over 20 MiB, which the model would not see', async () => {
+        const { message, forwards } = incoming()
+        message.headers = new Headers(NOTIFICATION)
+        message.rawSize = 20 * 1024 * 1024 + 1
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        await triage(message, ENV, config(RULED), d)
+        expect(forwards[0]?.headers['x-triage']).toBe('ad; by=rule; rule=github')
+        expect(logs[0]![1]).not.toHaveProperty('fallback')
+    })
+
+    it('still rejects mail that cannot be forwarded', async () => {
+        const { message, forwards, rejections } = incoming()
+        message.headers = new Headers(NOTIFICATION)
+        message.canBeForwarded = false
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        await triage(message, ENV, config(RULED), d)
+        expect(rejections).toHaveLength(1)
+        expect(forwards).toEqual([])
+        expect(logs[0]![1]).not.toHaveProperty('rule')
+    })
+
+    it('reports a failed forward of mail a rule matched', async () => {
+        const { message } = incoming('ads@example.com')
+        message.headers = new Headers(NOTIFICATION)
+        const { deps: d, logs } = deps(network(OTP).fetch)
+        await expect(triage(message, ENV, config(RULED), d)).rejects.toThrow('forward_failed')
+        expect(logs[0]).toEqual(['error', expect.objectContaining({ tag: 'ad', by: 'rule', rule: 'github', error: 'forward_failed', failed_to: 'ads@example.com' })])
+    })
+})

@@ -5,6 +5,7 @@ import type { Config } from './config'
 import { createModel, type Fetch, ModelError } from './llm'
 import { headerValues, type Mail, readHeaderMetadata, readMail } from './mail'
 import { buildPrompt } from './prompt'
+import { matchRule } from './rules'
 import { readVerdict, type Verdict, VerdictError } from './verdict'
 
 export type LogLevel = 'info' | 'warn' | 'error'
@@ -15,7 +16,9 @@ export interface LogEntry {
     message: string
     // Absent for mail that was never classified
     tag?: string
-    by?: 'llm' | 'fallback'
+    by?: 'llm' | 'rule' | 'fallback'
+    // The rule that matched, when one decided
+    rule?: string
     // The configured model, when it decided
     model?: string
     // The forwarded mail's X-Triage-Id, to match a delivered mail to its line. Absent when tag is
@@ -107,34 +110,39 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         return
     }
 
-    // Anything that keeps the model from deciding sends the mail to the default tag
+    // A rule decides from the headers, so its mail is not read and the model is not asked.
+    // Anything that keeps the model from deciding the rest sends the mail to the default tag.
+    const header = readHeaderMetadata(message.headers)
+    const rule = matchRule(config.rules, header)
     let mail: Mail | undefined
     let verdict: Verdict | undefined
     let diagnostic: FallbackDiagnostic | undefined
-    if (message.rawSize > MAX_PARSE_BYTES) {
-        diagnostic = { fallback: 'message_too_large' }
-    } else {
-        try {
-            mail = await readMail(message.raw, message)
-            const prompt = buildPrompt(config, mail, deps.nonce())
-            const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
-            verdict = readVerdict(answer, config)
-        } catch (caught) {
-            diagnostic = fallbackDiagnostic(caught)
+    if (rule === undefined) {
+        if (message.rawSize > MAX_PARSE_BYTES) {
+            diagnostic = { fallback: 'message_too_large' }
+        } else {
+            try {
+                mail = await readMail(message.raw, message)
+                const prompt = buildPrompt(config, mail, deps.nonce())
+                const answer = await createModel(config.llm, env, deps.fetch).generate(prompt)
+                verdict = readVerdict(answer, config)
+            } catch (caught) {
+                diagnostic = fallbackDiagnostic(caught)
+            }
         }
     }
 
-    const tag = verdict?.tag ?? config.defaultTag
-    const by = verdict === undefined ? 'fallback' : 'llm'
+    const tag = rule?.tag ?? verdict?.tag ?? config.defaultTag
+    const by = rule !== undefined ? 'rule' : verdict === undefined ? 'fallback' : 'llm'
 
     const model = verdict === undefined ? undefined : config.llm.model
     const id = deps.id()
-    const named = model !== undefined && PLAIN_MODEL.test(model) ? `; model=${model}` : ''
+    const named = rule !== undefined ? `; rule=${rule.name}` : model !== undefined && PLAIN_MODEL.test(model) ? `; model=${model}` : ''
     const headers: Record<string, string> = { 'X-Triage': `${tag.name}; by=${by}${named}`, 'X-Triage-Id': id }
     const reason = headerText(verdict?.reason ?? diagnostic?.fallback ?? '')
     if (reason !== '') headers['X-Triage-Reason'] = reason
 
-    const { from, subject } = mail ?? readHeaderMetadata(message.headers)
+    const { from, subject } = mail ?? header
     const values: Record<string, string> = {
         tag: tag.name,
         ...headerValues(from, subject, message.to),
@@ -145,6 +153,7 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         message: `${tag.name} by ${by}`,
         tag: tag.name,
         by,
+        ...(rule !== undefined && { rule: rule.name }),
         ...(model !== undefined && { model }),
         triage_id: id,
         sender_domain: values.sender_domain!,
