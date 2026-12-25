@@ -110,10 +110,10 @@ export async function triage(message: IncomingMail, env: Record<string, unknown>
         return
     }
 
-    // A rule decides from the headers, so its mail is not read and the model is not asked.
+    // A rule decides from the headers and the envelope, so its mail is not read and the model is not asked.
     // Anything that keeps the model from deciding the rest sends the mail to the default tag.
     const header = readHeaderMetadata(message.headers)
-    const rule = matchRule(config.rules, header)
+    const rule = matchRule(config.rules, { ...header, to: message.to })
     let mail: Mail | undefined
     let verdict: Verdict | undefined
     let diagnostic: FallbackDiagnostic | undefined

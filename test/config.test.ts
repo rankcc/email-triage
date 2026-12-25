@@ -434,6 +434,10 @@ describe('parseConfig', () => {
             ])
         })
 
+        it('takes a rule on the recipient alone', () => {
+            expect(parseConfig(rule('name = "shop"\nto = "Shopping+*@Example.com"\ntag = "ad"')).rules[0]).toEqual({ name: 'shop', to: 'shopping+*@example.com', tag: expect.objectContaining({ name: 'ad' }) })
+        })
+
         it('takes a rule on the subject alone', () => {
             expect(parseConfig(rule('name = "digest"\nsubject = "Weekly digest*"\ntag = "ad"')).rules[0]).toMatchObject({ name: 'digest', subject: 'weekly digest*' })
         })
@@ -443,13 +447,15 @@ describe('parseConfig', () => {
             ['no name', rule('from = "a@example.com"\ntag = "ad"'), 'rules[0]: name is required'],
             ['a name that is not plain', rule('name = "Git Hub"\nfrom = "a@example.com"\ntag = "ad"'), 'rules[0]: name must match /^[a-z][a-z0-9_-]{0,31}$/'],
             ['a name used twice', `${rule(GITHUB)}\n[[rules]]\n${GITHUB}\n`, 'rules[1]: name "github" is used twice'],
-            ['an unknown key', rule(`${GITHUB}\nto = "me@example.com"`), 'rules[0] (github): unknown key "to"'],
+            ['an unknown key', rule(`${GITHUB}\ncc = "me@example.com"`), 'rules[0] (github): unknown key "cc"'],
             ['no tag', rule('name = "github"\nfrom = "a@example.com"'), 'rules[0] (github): tag is required'],
             ['a tag that does not exist', rule('name = "github"\nfrom = "a@example.com"\ntag = "spam"'), 'rules[0] (github): no tag "spam"'],
-            ['no condition', rule('name = "github"\ntag = "ad"'), 'rules[0] (github): from or subject is required'],
+            ['no condition', rule('name = "github"\ntag = "ad"'), 'rules[0] (github): from, to or subject is required'],
             ['a sender that is not text', rule('name = "github"\nfrom = 1\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
             ['a sender without @', rule('name = "github"\nfrom = "github.com"\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
             ['a sender with a display name', rule('name = "github"\nfrom = "GitHub <notifications@github.com>"\ntag = "ad"'), 'rules[0] (github): from must be an address pattern such as "*@example.com"'],
+            ['a recipient that is not text', rule('name = "github"\nto = true\ntag = "ad"'), 'rules[0] (github): to must be an address pattern such as "*@example.com"'],
+            ['a recipient without @', rule('name = "github"\nto = "example.com"\ntag = "ad"'), 'rules[0] (github): to must be an address pattern such as "*@example.com"'],
             ['an empty subject', rule('name = "github"\nsubject = ""\ntag = "ad"'), 'rules[0] (github): subject must be a pattern with text in it, such as "*invoice*"'],
             ['a subject that is all wildcard', rule('name = "github"\nsubject = "**"\ntag = "ad"'), 'rules[0] (github): subject must be a pattern with text in it, such as "*invoice*"'],
             ['a subject of two lines', rule('name = "github"\nsubject = "a\\nb"\ntag = "ad"'), 'rules[0] (github): subject must be one line'],

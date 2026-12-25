@@ -630,6 +630,23 @@ tag = "ad"
         ])
     })
 
+    // Forwarded mail keeps the alias it was written to in its To field; the rule goes by where it arrived
+    it('matches a rule on the address the mail was delivered to, not the To field', async () => {
+        const cfg = config(`${TOML}\n[[rules]]\nname = "alias"\nto = "me@example.net"\ntag = "ad"\n`)
+        const { message, forwards } = incoming()
+        message.headers = new Headers({ From: 'Shop <news@shop.example>', To: 'someone-else@example.org', Subject: 'Sale' })
+        const net = network(OTP)
+        await triage(message, ENV, cfg, deps(net.fetch).deps)
+        expect(net.prompts).toHaveLength(0)
+        expect(forwards[0]?.headers['x-triage']).toBe('ad; by=rule; rule=alias')
+
+        const elsewhere = incoming()
+        elsewhere.message.to = 'other@example.net'
+        elsewhere.message.headers = new Headers({ From: 'Shop <news@shop.example>', To: 'me@example.net', Subject: 'Sale' })
+        await triage(elsewhere.message, ENV, cfg, deps(net.fetch).deps)
+        expect(net.prompts).toHaveLength(1)
+    })
+
     it('applies to mail over 20 MiB, which the model would not see', async () => {
         const { message, forwards } = incoming()
         message.headers = new Headers(NOTIFICATION)

@@ -1,12 +1,16 @@
 import type { Rule } from './config'
 
-// The first rule whose conditions all hold for these header values
-export function matchRule(rules: Rule[], header: { from: string; subject: string }): Rule | undefined {
-    const from = header.from.toLowerCase()
+// The first rule whose conditions all hold: from and subject as the header fields give them, to as the envelope does
+export function matchRule(rules: Rule[], mail: { from: string; to: string; subject: string }): Rule | undefined {
+    const from = mail.from.toLowerCase()
+    const to = mail.to.toLowerCase()
     // As one line, the way the subject is shown
-    const subject = header.subject.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim().toLowerCase()
+    const subject = mail.subject.replaceAll(/[\p{Cc}\s]+/gu, ' ').trim().toLowerCase()
     return rules.find(
-        (rule) => (rule.from === undefined || matchesPattern(rule.from, from)) && (rule.subject === undefined || matchesPattern(rule.subject, subject)),
+        (rule) =>
+            (rule.from === undefined || matchesPattern(rule.from, from)) &&
+            (rule.to === undefined || matchesPattern(rule.to, to)) &&
+            (rule.subject === undefined || matchesPattern(rule.subject, subject)),
     )
 }
 

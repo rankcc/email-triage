@@ -9,14 +9,14 @@ Email Routing ──→ read the message ──→ the model picks a tag ──�
                   (headers, body)       and copies its params     forward · webhook
 ```
 
-[Rules](#rules) you write can tag a message from its sender or subject alone. Every other forwardable
+[Rules](#rules) you write can tag a message from its sender, recipient or subject alone. Every other forwardable
 message up to 20 MiB goes to the model. Anthropic and OpenAI are supported, each through its official
 SDK with structured JSON output.
 
 ## How a message is handled
 
-1. **Match.** The [rules](#rules), if there are any, are tried in order against the `From` address and
-   the subject. The first that matches gives the message its tag, and the next step is **Act**: the
+1. **Match.** The [rules](#rules), if there are any, are tried in order against the `From` address, the
+   address the message was delivered to and the subject. The first that matches gives the message its tag, and the next step is **Act**: the
    message is not read and the model is not asked.
 2. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
@@ -165,8 +165,8 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 
 ### `[[rules]]`
 
-Optional. A rule tags a message from its header fields, before the model is asked and without reading
-the body:
+Optional. A rule tags a message from its sender, recipient and subject, before the model is asked and
+without reading the body:
 
 ```toml
 [[rules]]
@@ -179,12 +179,13 @@ tag = "noise"
 | Key | Required | Meaning |
 |---|---|---|
 | `name` | yes | Shown in `X-Triage` and logged as `rule`; matches `^[a-z][a-z0-9_-]{0,31}$` |
-| `from` | one of the two | A pattern for the address in the `From` header field, without its display name: `notifications@github.com`, `*@example.com` |
-| `subject` | one of the two | A pattern for the subject, decoded and read as one line: `*invoice*` |
+| `from` | one of the three | A pattern for the address in the `From` header field, without its display name: `notifications@github.com`, `*@example.com` |
+| `to` | one of the three | A pattern for the address the message was delivered to, as in `{to}`: `shop+*@example.com`. Not the `To` header field: mail another mailbox forwards on arrives at the forward's target |
+| `subject` | one of the three | A pattern for the subject, decoded and read as one line: `*invoice*` |
 | `tag` | yes | The tag a matching message gets |
 
-- Rules are tried in the order written, and the first that matches wins. A rule with both `from` and
-  `subject` needs both to match.
+- Rules are tried in the order written, and the first that matches wins. A rule with more than one
+  of the three needs them all to match.
 - A pattern must fit the whole value, and `*` stands for any text, none included. Case is ignored.
   There are no other wildcards: `*@example.com` does not match `news@mail.example.com`, which
   `*@*.example.com` does.

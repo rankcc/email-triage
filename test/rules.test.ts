@@ -50,34 +50,50 @@ tag = "important"
 name = "digest"
 subject = "weekly digest*"
 tag = "ad"
+
+[[rules]]
+name = "shop-alias"
+to = "shopping+*@example.net"
+tag = "ad"
 `
 
 describe('matchRule', () => {
     const { rules } = config(RULES)
 
     it('takes the first rule whose conditions all hold', () => {
-        expect(matchRule(rules, { from: 'notifications@github.com', subject: '[acme/site] Run failed: deploy' })?.name).toBe('ci')
-        expect(matchRule(rules, { from: 'notifications@github.com', subject: 'Re: [acme/site] Fix the build (PR #7)' })?.name).toBe('github')
-        expect(matchRule(rules, { from: 'news@example.org', subject: 'Weekly digest: 12 new posts' })?.name).toBe('digest')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'notifications@github.com', subject: '[acme/site] Run failed: deploy' })?.name).toBe('ci')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'notifications@github.com', subject: 'Re: [acme/site] Fix the build (PR #7)' })?.name).toBe('github')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'news@example.org', subject: 'Weekly digest: 12 new posts' })?.name).toBe('digest')
     })
 
     it('matches nothing when one condition of a rule fails', () => {
-        expect(matchRule(rules, { from: 'noreply@github.com', subject: 'Run failed' })).toBeUndefined()
+        expect(matchRule(rules, { to: 'me@example.net', from: 'noreply@github.com', subject: 'Run failed' })).toBeUndefined()
     })
 
     it('ignores case in the address and the subject', () => {
-        expect(matchRule(rules, { from: 'Notifications@GitHub.com', subject: 'RUN FAILED' })?.name).toBe('ci')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'Notifications@GitHub.com', subject: 'RUN FAILED' })?.name).toBe('ci')
     })
 
     it('reads a subject as one line', () => {
-        expect(matchRule(rules, { from: 'a@example.org', subject: ' Weekly\r\n digest\tfor you ' })?.name).toBe('digest')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'a@example.org', subject: ' Weekly\r\n digest\tfor you ' })?.name).toBe('digest')
+    })
+
+    it('matches the address the mail was delivered to', () => {
+        expect(matchRule(rules, { to: 'Shopping+Store@Example.net', from: 'orders@store.example', subject: 'Your order' })?.name).toBe('shop-alias')
+        expect(matchRule(rules, { to: 'me@example.net', from: 'orders@store.example', subject: 'Your order' })).toBeUndefined()
+    })
+
+    it('needs the recipient to match too when a rule names one', () => {
+        const [both] = config(`${TOML}\n[[rules]]\nname = "both"\nfrom = "*@store.example"\nto = "shopping@example.net"\ntag = "ad"\n`).rules
+        expect(matchRule([both!], { to: 'shopping@example.net', from: 'orders@store.example', subject: '' })?.name).toBe('both')
+        expect(matchRule([both!], { to: 'me@example.net', from: 'orders@store.example', subject: '' })).toBeUndefined()
     })
 
     it('matches no rule on the sender when the mail names none', () => {
-        expect(matchRule(rules, { from: '', subject: 'Hello' })).toBeUndefined()
+        expect(matchRule(rules, { to: 'me@example.net', from: '', subject: 'Hello' })).toBeUndefined()
     })
 
     it('matches nothing without rules', () => {
-        expect(matchRule(config().rules, { from: 'notifications@github.com', subject: 'Run failed' })).toBeUndefined()
+        expect(matchRule(config().rules, { to: 'me@example.net', from: 'notifications@github.com', subject: 'Run failed' })).toBeUndefined()
     })
 })
