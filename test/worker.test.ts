@@ -30,17 +30,18 @@ describe('the deployed handler', () => {
 
     it('handles mail with the runtime fetch, a fresh nonce and the console as log', async () => {
         const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-            const body = (await new Request(input, init).json()) as { messages: { content: string }[] }
-            expect(body.messages[0]!.content).toMatch(/^EMAIL-[0-9a-f-]{36}$/m)
+            const body = (await new Request(input, init).json()) as { input: string }
+            expect(body.input).toMatch(/^EMAIL-[0-9a-f-]{36}$/m)
+            const text = '{"reason":"Plain mail.","tag":"inbox","params":{"code":null}}'
             return Response.json({
-                id: 'msg_1',
-                type: 'message',
-                role: 'assistant',
-                model: 'claude-opus-5-5',
-                content: [{ type: 'text', text: '{"reason":"Plain mail.","tag":"inbox","params":{"code":null}}' }],
-                stop_reason: 'end_turn',
-                stop_sequence: null,
-                usage: { input_tokens: 10, output_tokens: 5 },
+                id: 'resp_1',
+                object: 'response',
+                created_at: 1_765_000_000,
+                status: 'completed',
+                model: 'gpt-6-luna',
+                output: [{ type: 'message', id: 'msg_1', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
+                incomplete_details: null,
+                error: null,
             })
         })
         const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -65,10 +66,10 @@ describe('the deployed handler', () => {
 
         // The handler never defers work: ctx.waitUntil would hold back the SMTP reply anyway
         const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext
-        await createWorker(example).email!(message, { ANTHROPIC_API_KEY: 'sk-ant-test' } as unknown as Env, ctx)
+        await createWorker(example).email!(message, { OPENAI_API_KEY: 'sk-test' } as unknown as Env, ctx)
 
         expect(fetched).toHaveBeenCalledTimes(1)
-        expect(forwards).toEqual(['me@example.com inbox; by=llm; model=claude-opus-5-5'])
+        expect(forwards).toEqual(['me@example.com inbox; by=llm; model=gpt-6-luna'])
         expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
         expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox by llm', sender_domain: 'github.com', triage_id: id }))
     })

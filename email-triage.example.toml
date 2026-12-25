@@ -10,9 +10,9 @@ default_tag = "inbox"
 error_actions = ["alert"]
 
 [llm]
-provider = "anthropic"            # or "openai"
-model = "claude-opus-5-5"
-effort = "low"                    # sorting mail takes little thinking
+provider = "openai"               # or "anthropic"
+model = "gpt-6-luna"
+effort = "none"                   # sorting mail does without reasoning, which is billed as output
 # Your own instructions to the model, placed after the tag list as written
 prompt = 'If no tag clearly fits, choose "inbox". Mail from my bank is never a promotion.'
 # max_body_chars = 20000
