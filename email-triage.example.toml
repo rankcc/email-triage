@@ -58,3 +58,12 @@ actions = ["promotions"]
 tag = "inbox"
 description = "Everything else"
 actions = ["inbox"]
+
+# Optional: a rule gives mail a tag from its From address (from), the address it was delivered
+# to (to) or its subject, before the model is asked and without reading the body. The first
+# that matches wins; "*" stands for any text.
+# The From address is the sender's own claim, so a rule suits a tag that does little harm.
+[[rules]]
+name = "store-news"
+from = "*@news.shop.example.com"
+tag = "promotion"

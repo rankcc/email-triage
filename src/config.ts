@@ -37,11 +37,24 @@ export interface Tag {
     actions: Action[]
 }
 
+// Decides a mail's tag from its headers, before the model is asked
+export interface Rule {
+    name: string
+    // Patterns in lower case, where "*" stands for any text. A rule matches when all it has do.
+    from?: string
+    // The address the mail was delivered to, as {to} is
+    to?: string
+    subject?: string
+    tag: Tag
+}
+
 export interface Config {
     defaultTag: Tag
     // Run when a mail was not delivered. Webhooks, since forwarding is what failed.
     errorActions: WebhookAction[]
     llm: LlmConfig
+    // In the order they are tried
+    rules: Rule[]
     tags: Tag[]
 }
 
@@ -57,6 +70,8 @@ const NAME = /^[a-z][a-z0-9_-]{0,31}$/
 const PARAM = /^[a-z][a-z0-9_]{0,31}$/
 // One bare address. Whether it works is for Email Routing to say: it must be verified there.
 const FORWARD_ADDRESS = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
+// A bare address with "*" allowed anywhere. Without an "@" it could match no address.
+const ADDRESS_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+$/
 export const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
 export const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 // Near misses of the two forms above, which would otherwise be sent as written
@@ -89,7 +104,7 @@ export function parseConfig(source: string): Config {
     } catch (error) {
         throw new ConfigError(`invalid TOML: ${(error as Error).message}`)
     }
-    onlyKeys(root, ['default_tag', 'error_actions', 'llm', 'actions', 'tags'], '')
+    onlyKeys(root, ['default_tag', 'error_actions', 'llm', 'actions', 'rules', 'tags'], '')
 
     const llm = readLlm(root.llm)
     const actions = readActions(root.actions)
@@ -103,7 +118,52 @@ export function parseConfig(source: string): Config {
     if (defaultTag === undefined) fail(`default_tag: no tag ${JSON.stringify(root.default_tag)}`)
 
     const errorActions = readErrorActions(root.error_actions, actions)
-    return { defaultTag, errorActions, llm, tags }
+    return { defaultTag, errorActions, llm, rules: readRules(root.rules, tags, actions), tags }
+}
+
+function readRules(value: unknown, tags: Tag[], actions: Map<string, { action: Action; placeholders: Placeholders }>): Rule[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value)) fail('rules must be an array of [[rules]] entries')
+
+    const rules: Rule[] = []
+    value.forEach((entry: unknown, i) => {
+        if (!isTable(entry)) fail(`rules[${i}] must be a table`)
+        if (entry.name === undefined) fail(`rules[${i}]: name is required`)
+        if (typeof entry.name !== 'string' || !NAME.test(entry.name)) fail(`rules[${i}]: name must match ${NAME}`)
+        if (rules.some((rule) => rule.name === entry.name)) fail(`rules[${i}]: name "${entry.name}" is used twice`)
+
+        const where = `rules[${i}] (${entry.name})`
+        onlyKeys(entry, ['name', 'from', 'to', 'subject', 'tag'], where)
+        if (entry.tag === undefined) fail(`${where}: tag is required`)
+        const tag = tags.find((tag) => tag.name === entry.tag)
+        if (tag === undefined) fail(`${where}: no tag ${JSON.stringify(entry.tag)}`)
+        // A rule reads the headers and extracts nothing, so its tag's webhooks must do without params
+        for (const action of tag.actions) {
+            for (const placeholder of actions.get(action.name)!.placeholders.keys()) {
+                if (!(BUILT_INS as readonly string[]).includes(placeholder)) {
+                    fail(`${where}: tag "${tag.name}" runs action "${action.name}", whose {${placeholder}} only the model can fill`)
+                }
+            }
+        }
+
+        if (entry.from === undefined && entry.to === undefined && entry.subject === undefined) fail(`${where}: from, to or subject is required`)
+        const rule: Rule = { name: entry.name, tag }
+        for (const key of ['from', 'to'] as const) {
+            const pattern = entry[key]
+            if (pattern === undefined) continue
+            if (typeof pattern !== 'string' || !ADDRESS_PATTERN.test(pattern)) fail(`${where}: ${key} must be an address pattern such as "*@example.com"`)
+            rule[key] = pattern.toLowerCase()
+        }
+        if (entry.subject !== undefined) {
+            if (typeof entry.subject !== 'string' || entry.subject.replaceAll('*', '').trim() === '') {
+                fail(`${where}: subject must be a pattern with text in it, such as "*invoice*"`)
+            }
+            if (/[\r\n]/.test(entry.subject)) fail(`${where}: subject must be one line`)
+            rule.subject = entry.subject.toLowerCase()
+        }
+        rules.push(rule)
+    })
+    return rules
 }
 
 function readErrorActions(value: unknown, actions: Map<string, { action: Action; placeholders: Placeholders }>): WebhookAction[] {

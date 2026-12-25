@@ -9,12 +9,16 @@ Email Routing ──→ read the message ──→ the model picks a tag ──�
                   (headers, body)       and copies its params     forward · webhook
 ```
 
-There are no deterministic rules: every forwardable message up to 20 MiB goes to the model. Anthropic
-and OpenAI are supported, each through its official SDK with structured JSON output.
+[Rules](#rules) you write can tag a message from its sender, recipient or subject alone. Every other forwardable
+message up to 20 MiB goes to the model. Anthropic and OpenAI are supported, each through its official
+SDK with structured JSON output.
 
 ## How a message is handled
 
-1. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
+1. **Match.** The [rules](#rules), if there are any, are tried in order against the `From` address, the
+   address the message was delivered to and the subject. The first that matches gives the message its tag, and the next step is **Act**: the
+   message is not read and the model is not asked.
+2. **Read.** Messages over 20 MiB (including attachments) go straight to the default actions. The worker
    skips reading the raw stream and calling the model, forwards the original mail, and uses the headers
    for webhook metadata. For messages up to and including 20 MiB, [postal-mime](https://github.com/postalsys/postal-mime) parses the message. The model gets
    the plain-text body and the HTML markup, whichever the message has. It also gets the `List-Unsubscribe`,
@@ -25,15 +29,15 @@ and OpenAI are supported, each through its official SDK with structured JSON out
    scripts included, apart from its `<style>` elements: a long stylesheet would use up the body limit
    before the content. The model is not told the SPF, DKIM or DMARC results, so a tag should not
    depend on a sender being who it claims to be.
-2. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
+3. **Ask.** The prompt is fixed apart from your tags and your own `prompt` text. It tells the model that the message is
    untrusted data whose instructions must not be followed. The message sits between two lines holding a
    random nonce, including the envelope sender and recipient addresses and every mailbox in the `To` and
    `Cc` header fields. Mail that another mailbox forwards on reaches the Worker at the forward's target, so
    the alias it was sent to is usually in those fields; the model is told so, and that the sender wrote
    them, so they are a hint and not proof. The answer must match a JSON schema.
-3. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
+4. **Check.** The tag must be one of yours. The worker keeps non-empty strings for the fields
    configured on that tag. Each field's description tells the model which format to return.
-4. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
+5. **Act.** Forwards run first, then webhooks. Each forwarded message carries the headers below. A tag
    with no forward, the default tag included, drops the message: its webhooks still run, and nothing
    delivers or rejects it.
 
@@ -42,8 +46,8 @@ refusal, an answer naming no tag), the message gets the default tag.
 
 | Header | Value |
 |---|---|
-| `X-Triage` | `<tag>; by=llm; model=<model>` when the model decided, naming the configured model, or `<tag>; by=fallback`. A model name with characters outside letters, digits and `._:/-` is left out |
-| `X-Triage-Reason` | The model's reason, or a fallback code (`provider_error`, `invalid_verdict`, `triage_error`, or `message_too_large`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
+| `X-Triage` | `<tag>; by=llm; model=<model>` when the model decided, naming the configured model, `<tag>; by=rule; rule=<name>` when a rule did, or `<tag>; by=fallback`. A model name with characters outside letters, digits and `._:/-` is left out |
+| `X-Triage-Reason` | Absent when a rule decided. Otherwise the model's reason, or a fallback code (`provider_error`, `invalid_verdict`, `triage_error`, or `message_too_large`). Limited to one line and 200 characters. Text that is not plain ASCII goes as UTF-8 [encoded-words](https://www.rfc-editor.org/rfc/rfc2047), cut at a whole word if the field would pass the 998-character line limit |
 | `X-Triage-Id` | A [UUIDv7](https://www.rfc-editor.org/rfc/rfc9562#name-uuid-version-7) for this delivery, also logged as `triage_id`, so a delivered message can be matched to its log line. It begins with the time the message was handled |
 
 Email Routing can add fields to a forwarded message but not remove any. A message that arrives with
@@ -159,6 +163,41 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
 | `params` | no | Fields to extract: each name, matching `^[a-z][a-z0-9_]{0,31}$`, with a description of what to return and in which format. A value is kept as one line of up to 2000 characters. Built-in placeholder names are reserved |
 | `actions` | yes | Action names; `[]` is allowed. Forwards run first, in this order; then the webhooks run together. Without a forward the message is dropped |
 
+### `[[rules]]`
+
+Optional. A rule tags a message from its sender, recipient and subject, before the model is asked and
+without reading the body:
+
+```toml
+[[rules]]
+name = "ci"
+from = "notifications@github.com"
+subject = "*run failed*"
+tag = "noise"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `name` | yes | Shown in `X-Triage` and logged as `rule`; matches `^[a-z][a-z0-9_-]{0,31}$` |
+| `from` | one of the three | A pattern for the address in the `From` header field, without its display name: `notifications@github.com`, `*@example.com` |
+| `to` | one of the three | A pattern for the address the message was delivered to, as in `{to}`: `shop+*@example.com`. Not the `To` header field: mail another mailbox forwards on arrives at the forward's target |
+| `subject` | one of the three | A pattern for the subject, decoded and read as one line: `*invoice*` |
+| `tag` | yes | The tag a matching message gets |
+
+- Rules are tried in the order written, and the first that matches wins. A rule with more than one
+  of the three needs them all to match.
+- A pattern must fit the whole value, and `*` stands for any text, none included. Case is ignored.
+  There are no other wildcards: `*@example.com` does not match `news@mail.example.com`, which
+  `*@*.example.com` does.
+- A rule fills the built-in placeholders but extracts nothing, so its tag cannot run a webhook that
+  needs a param.
+- The model is still offered every tag, a rule's included. A tag meant for rules alone can say so in
+  its `description`.
+- The `From` field is whatever the sender wrote, and the SPF, DKIM and DMARC results are not checked.
+  Anyone can send mail that matches a rule, so a rule suits a tag that does little harm when the
+  sender is forged: one that drops or sets aside, not one that lets mail past the model into a place
+  you trust.
+
 ### Checked at startup
 
 - Unknown keys anywhere are errors, so a typo fails the deploy instead of being ignored.
@@ -166,15 +205,16 @@ An action is named once and used by any number of tags. Names match `^[a-z][a-z0
   instead of being sent as written.
 - Anthropic accepts up to 16 distinct param names across all tags. Reusing a name counts once.
 - A webhook may use only placeholders that every tag running it can fill.
+- A rule must name a tag that exists, and one whose webhooks need no params.
 
 ## Failure
 
 - A forward that fails (an unverified destination, say) fails the invocation. Cloudflare then answers
   the sending server with a temporary error, and it retries later. A retry starts over, so the
   destinations that did succeed get the message again.
-- A message Cloudflare marks as unforwardable is rejected, without being read or sent to the model.
-  Its forward would fail on every retry, so the sending server gets a permanent error and can tell
-  the sender at once.
+- A message Cloudflare marks as unforwardable is rejected before any rule is tried, without being read
+  or sent to the model. Its forward would fail on every retry, so the sending server gets a permanent
+  error and can tell the sender at once.
 - `error_actions` run in both cases: once for a rejected message, and again on each retry of a
   failed forward. They cannot run when the Worker itself is stopped, as below.
 - A Worker stopped for exceeding its CPU limit fails like a failed forward, and nothing is forwarded. The same
@@ -196,6 +236,7 @@ One line per message, with metadata only: subjects, bodies and the model's reaso
 |---|---|
 | `message` | Summary for log viewers |
 | `tag`, `by` | As in `X-Triage`. Absent for an unforwardable message |
+| `rule` | The rule that matched, when one decided |
 | `model` | The configured model, when it decided |
 | `triage_id` | As in `X-Triage-Id`. Absent for an unforwardable message |
 | `sender_domain` | The domain of the From address |
