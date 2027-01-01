@@ -19,15 +19,15 @@
         "dev": "wrangler dev"
     },
     "dependencies": {
-        "@anthropic-ai/sdk": "1.18.0",
-        "openai": "7.71.0",
-        "postal-mime": "4.2.1",
+        "@anthropic-ai/sdk": "1.25.0",
+        "openai": "7.82.1",
+        "postal-mime": "4.3.1",
         "smol-toml": "1.9.1"
     },
     "devDependencies": {
-        "@cloudflare/vitest-plugin": "1.11.0",
-        "typescript": "7.0.2",
+        "@cloudflare/vitest-plugin": "1.13.2",
+        "typescript": "7.1.2",
         "vitest": "5.1.2",
-        "wrangler": "4.172.0"
+        "wrangler": "4.177.0"
     }
 }
